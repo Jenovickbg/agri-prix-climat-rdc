@@ -91,3 +91,56 @@ def test_check_row_count():
     gcp_loader.check_row_count(FakeBQ(10), "p.raw.t", 10)
     with pytest.raises(ValueError, match="9 lignes dans BigQuery, 10 attendues"):
         gcp_loader.check_row_count(FakeBQ(9), "p.raw.t", 10)
+
+
+# --- Preuve d'optimisation BigQuery -------------------------------------------------
+
+from orchestration.ingestion import bq_optimisation
+
+
+class FakeJob:
+    def __init__(self, n):
+        self.total_bytes_processed = n
+
+    def result(self):
+        return []
+
+
+class FakeBenchClient:
+    """Simule BigQuery : la table optimisée lit 10 fois moins que la copie."""
+
+    def __init__(self):
+        self.sql, self.deleted = [], []
+
+    def query(self, sql, job_config=None):
+        self.sql.append(sql)
+        return FakeJob(1000 if "_plain" in sql else 100)
+
+    def delete_table(self, table, not_found_ok=False):
+        self.deleted.append(table)
+
+
+def test_benchmark_compares_and_cleans_up(tmp_path):
+    client = FakeBenchClient()
+    results = bq_optimisation.run_benchmark(client, "p.raw.weather", "p.raw._plain")
+    assert client.sql[0].startswith("CREATE OR REPLACE TABLE `p.raw._plain`")
+    assert [r["gain"] for r in results] == [90.0, 90.0, 90.0]
+    assert client.deleted == ["p.raw._plain"]  # la copie est toujours supprimée
+
+    out = tmp_path / "rapport.md"
+    bq_optimisation.write_report(results, {"rows": 1571184, "bytes": 200_000_000}, out)
+    text = out.read_text(encoding="utf-8")
+    assert "1 571 184 lignes" in text and "**90,0 %**" in text
+
+
+def test_benchmark_deletes_copy_even_on_error():
+    class Failing(FakeBenchClient):
+        def query(self, sql, job_config=None):
+            if sql.startswith("SELECT"):
+                raise RuntimeError("boom")
+            return super().query(sql)
+
+    client = Failing()
+    with pytest.raises(RuntimeError):
+        bq_optimisation.run_benchmark(client, "p.raw.weather", "p.raw._plain")
+    assert client.deleted == ["p.raw._plain"]
