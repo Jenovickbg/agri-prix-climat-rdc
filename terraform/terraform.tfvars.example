@@ -1,0 +1,6 @@
+# Copier ce fichier en terraform.tfvars (exclu de Git) et renseigner l'ID du projet.
+project_id = "votre-id-de-projet-gcp"
+
+# Optionnel (valeurs par défaut dans variables.tf)
+# region        = "europe-west1"
+# force_destroy = true
