@@ -1,0 +1,37 @@
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Arial','fontSize':'15px','primaryColor':'#ffffff','primaryBorderColor':'#334155','lineColor':'#475569'}}}%%
+flowchart LR
+  subgraph SRC["Sources"]
+    WB["Banque mondiale<br/>RTFP RDC<br/>CSV mensuel"]
+    NASA["NASA POWER<br/>API quotidienne<br/>216 marchés"]
+  end
+  subgraph L2["Couche 2 · Ingestion & orchestration"]
+    AF["Apache Airflow<br/>DAG idempotent<br/>reprises, pauses"]
+  end
+  subgraph L3["Couche 3 · Data Lake"]
+    GCS["Google Cloud Storage<br/>Bronze · Parquet"]
+  end
+  subgraph L4["Couche 4 · Data Warehouse"]
+    RAW["BigQuery · raw<br/>tables chargées"]
+  end
+  subgraph L5["Couche 5 · dbt"]
+    STG["staging (stg_)<br/>nettoyage, format long"]
+    MART["marts (fact_, dim_)<br/>schéma en étoile<br/>partitionné + clusterisé"]
+  end
+  subgraph L6["Couche 6 · BI"]
+    ST["Streamlit<br/>dashboard interactif"]
+  end
+  WB --> AF
+  NASA --> AF
+  AF --> GCS --> RAW --> STG --> MART --> ST
+  subgraph L1["Couche 1 · IaC & environnement"]
+    TF["Terraform<br/>crée GCS + BigQuery"]
+    DC["docker-compose<br/>Airflow, dbt"]
+  end
+  TF -.-> GCS
+  TF -.-> RAW
+  DC -.-> AF
+  classDef src fill:#eef2ff,stroke:#4338ca;
+  classDef run fill:#ecfdf5,stroke:#047857;
+  classDef sto fill:#fff7ed,stroke:#c2410c;
+  classDef iac fill:#f1f5f9,stroke:#334155;
+  class WB,NASA src; class AF,STG,MART run; class GCS,RAW sto; class TF,DC iac; class ST run;
