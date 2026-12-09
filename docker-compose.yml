@@ -1,0 +1,108 @@
+# Environnement d'orchestration : Apache Airflow 3 (LocalExecutor) + PostgreSQL.
+#
+# Démarrage :   docker compose up -d --build
+# Interface :   http://localhost:8080
+# Arrêt :       docker compose down
+#
+# Les valeurs propres à chaque poste (projet GCP, chemin des identifiants,
+# secret JWT) viennent du fichier .env, exclu de Git (modèle : .env.example).
+
+x-airflow-common: &airflow-common
+  build: .
+  image: agri-prix-climat-rdc/airflow:3.3.2
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/project/orchestration/dags
+    # En Airflow 3, les tâches parlent au serveur d'API : même adresse et
+    # même secret pour tous les conteneurs.
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?Renseigner AIRFLOW_JWT_SECRET dans .env}
+    # Usage local uniquement (port lié à 127.0.0.1) : pas d'écran de connexion.
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+    # Code du projet et accès Google Cloud
+    PYTHONPATH: /opt/airflow/project
+    GOOGLE_APPLICATION_CREDENTIALS: /opt/airflow/gcp/credentials.json
+    GOOGLE_CLOUD_PROJECT: ${GCP_PROJECT_ID:?Renseigner GCP_PROJECT_ID dans .env}
+    GCP_PROJECT_ID: ${GCP_PROJECT_ID}
+    GCP_REGION: ${GCP_REGION:-europe-west1}
+    GCS_BUCKET: ${GCS_BUCKET:?Renseigner GCS_BUCKET dans .env}
+    BQ_DATASET_RAW: ${BQ_DATASET_RAW:-raw}
+    BQ_DATASET_ANALYTICS: ${BQ_DATASET_ANALYTICS:-analytics}
+  volumes:
+    # Le dépôt entier : DAGs, scripts d'ingestion, configuration, data/
+    - ./:/opt/airflow/project
+    # Identifiants Google (fichier de gcloud auth application-default login),
+    # monté en lecture seule et jamais copié dans l'image.
+    - ${GCP_CREDENTIALS_FILE:?Renseigner GCP_CREDENTIALS_FILE dans .env}:/opt/airflow/gcp/credentials.json:ro
+    - airflow-logs:/opt/airflow/logs
+  depends_on: &airflow-depends
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  # Prépare la base Airflow (migration), puis s'arrête.
+  airflow-init:
+    <<: *airflow-common
+    command: version
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+    restart: "no"
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/version"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  postgres-db:
+  airflow-logs:

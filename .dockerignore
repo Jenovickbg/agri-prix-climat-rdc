@@ -1,0 +1,13 @@
+# Seul requirements-airflow.txt est copié dans l'image : tout le reste est exclu
+# du contexte de construction (données, environnements, secrets, état Terraform).
+data/
+.venv/
+venv/
+.git/
+.env
+*.json
+terraform/
+dbt/
+docs/
+tests/
+**/__pycache__/

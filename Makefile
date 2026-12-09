@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: install ingest-prices ingest-weather data profile test tf-init tf-plan tf-apply tf-destroy
+.PHONY: install ingest-prices ingest-weather data profile test tf-init tf-plan tf-apply tf-destroy up down logs
 
 install:          ## Installer les dépendances Python
 	$(PYTHON) -m pip install -r requirements.txt
@@ -30,3 +30,12 @@ tf-apply:         ## Terraform : créer le bucket GCS et les datasets BigQuery
 
 tf-destroy:       ## Terraform : tout supprimer
 	terraform -chdir=terraform destroy
+
+up:               ## Docker : construire l'image et lancer Airflow (http://localhost:8080)
+	docker compose up -d --build
+
+down:             ## Docker : arrêter Airflow
+	docker compose down
+
+logs:             ## Docker : suivre les journaux d'Airflow
+	docker compose logs -f airflow-apiserver airflow-scheduler airflow-dag-processor

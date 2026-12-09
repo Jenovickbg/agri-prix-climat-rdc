@@ -1,0 +1,7 @@
+# Bibliothèques ajoutées à l'image Airflow (versions fixées par les contraintes Airflow)
+pandas
+pyarrow
+requests
+PyYAML
+google-cloud-storage
+google-cloud-bigquery
