@@ -159,3 +159,33 @@ def test_run_is_idempotent(tmp_path, monkeypatch):
     monkeypatch.setattr(nasa_power.requests, "Session", lambda: second)
     assert nasa_power.run() == 0
     assert second.calls == 0  # rien n'est retéléchargé
+
+
+# --- Prix : téléchargement --------------------------------------------------------
+
+class FakeHttp:
+    def __init__(self, content):
+        self.content = content
+
+    def raise_for_status(self):
+        pass
+
+
+def test_download_rejects_html_page(tmp_path, monkeypatch):
+    monkeypatch.setattr(food_prices.requests, "get", lambda *a, **k: FakeHttp(b"<!DOCTYPE html><html>login</html>"))
+    cfg = {"local_path": str(tmp_path / "absent.csv"), "source_url": "https://example.invalid/f"}
+    with pytest.raises(ValueError, match="page web"):
+        food_prices.fetch_source(cfg)
+
+
+def test_download_extracts_csv_from_zip(tmp_path, monkeypatch):
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("COD_RTFP_mkt_test.csv", "a,b\n1,2\n")
+    monkeypatch.setattr(food_prices.requests, "get", lambda *a, **k: FakeHttp(buf.getvalue()))
+    cfg = {"local_path": str(tmp_path / "absent.csv"), "source_url": "https://example.invalid/f"}
+    raw, name = food_prices.fetch_source(cfg)
+    assert name == "COD_RTFP_mkt_test.csv" and raw == b"a,b\n1,2\n"

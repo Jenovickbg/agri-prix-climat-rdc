@@ -67,6 +67,12 @@ def fetch_source(cfg: dict) -> tuple[bytes, str]:
     resp = requests.get(url, timeout=300)
     resp.raise_for_status()
     content = resp.content
+    if content.lstrip()[:15].lower().startswith((b"<!doctype", b"<html")):
+        raise ValueError(
+            "Le lien a renvoyé une page web au lieu du fichier (connexion ou "
+            "conditions d'utilisation à accepter ?) : télécharger le fichier à la "
+            f"main et le placer dans {local}"
+        )
     if content[:2] == b"PK":  # archive ZIP
         with zipfile.ZipFile(io.BytesIO(content)) as zf:
             csvs = [n for n in zf.namelist() if n.lower().endswith(".csv")]
