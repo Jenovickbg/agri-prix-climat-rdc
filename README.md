@@ -82,4 +82,8 @@ Le groupe s'est fait assister par l'assistant IA Claude (Anthropic) pour l'écri
 
 ## Équipe
 
-Groupe de trois étudiants, Master Data Science, FASI, UPC. Titulaire : Professeur Mukenze N.J.
+Master Data Science, FASI, Université Protestante au Congo. Titulaire : Professeur Mukenze N.J.
+
+- KABONGO KALONJI Jenovic
+- KENSESE ITELA Josephat
+- MUYA KABAMBA Ediria
