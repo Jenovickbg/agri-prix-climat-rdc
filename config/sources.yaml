@@ -1,0 +1,52 @@
+# Configuration des sources de données du projet.
+# Toutes les valeurs qui fixent le périmètre (version, période, variables)
+# sont ici, pour que deux exécutions donnent exactement le même résultat.
+
+food_prices:
+  # Banque mondiale - Real Time Food Prices (RTFP), RDC
+  # https://microdata.worldbank.org/catalog/4490/get-microdata
+  version: "2026-11-18"
+  # Fichier déjà présent localement (prioritaire s'il existe).
+  local_path: "data/landing/COD_RTFP_mkt_2007_2026-11-18.csv"
+  # Lien direct du bouton « Télécharger » (ZIP) de la version ci-dessus.
+  # Laisser vide tant qu'il n'est pas renseigné : le script utilise alors local_path.
+  source_url: ""
+  expected_min_rows: 50000
+  expected_currency: "CDF"
+  products:
+    - beans
+    - cassava
+    - cassava_flour
+    - fish
+    - fish_salted
+    - fish_smoked
+    - maize
+    - meat_beef
+    - meat_goat
+    - oil
+    - plantains
+    - rice
+    - salt
+    - sugar
+    - wheat_flour
+
+nasa_power:
+  # NASA POWER - API quotidienne par point, sans clé
+  # https://power.larc.nasa.gov/docs/services/api/temporal/daily/
+  base_url: "https://power.larc.nasa.gov/api/temporal/daily/point"
+  community: "AG"
+  parameters:
+    - PRECTOTCORR   # pluie corrigée (mm/jour)
+    - T2M           # température moyenne à 2 m (°C)
+    - T2M_MAX       # température maximale à 2 m (°C)
+    - T2M_MIN       # température minimale à 2 m (°C)
+  start: "20070101"
+  end: "20261130"
+  missing_value: -999
+  pause_seconds: 1.0
+  max_retries: 5
+  timeout_seconds: 120
+
+paths:
+  bronze: "data/bronze"
+  landing: "data/landing"

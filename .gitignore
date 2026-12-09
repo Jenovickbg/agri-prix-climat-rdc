@@ -1,0 +1,26 @@
+# Données : jamais dans Git (elles sont téléchargées par le pipeline)
+data/
+
+# Secrets
+.env
+*.json.key
+*service-account*.json
+credentials*.json
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+venv/
+.venv/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+
+# dbt
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
