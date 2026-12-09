@@ -16,6 +16,8 @@ Comment les variations climatiques (pluie et température) se rapportent-elles a
 | Couverture | 216 marchés, 25 provinces, janvier 2007 à novembre 2026, au mois | Les mêmes 216 marchés, du 1er janvier 2007 au 30 novembre 2026, au jour |
 | Volume | 51 863 lignes ; 774 360 en format long (marché × mois × produit) | 1 571 184 lignes (marché × jour) |
 
+Le site de la Banque mondiale refusant les téléchargements automatiques, le fichier d'origine (non modifié, empreinte SHA-256 vérifiée par le pipeline) est republié dans la [Release `donnees-2026-11-18`](https://github.com/Jenovickbg/agri-prix-climat-rdc/releases/tag/donnees-2026-11-18), avec attribution. Source : World Bank Microdata Library, COD_2021_RTFP_v02_M. Cette republication n'implique aucune approbation de la Banque mondiale.
+
 Les deux sources se relient par le marché (`geo_id` et coordonnées) et par le mois. Détails : [dictionnaire des données](docs/dictionnaire_donnees.md) et [rapport de qualité](docs/qualite_donnees.md).
 
 ## Architecture

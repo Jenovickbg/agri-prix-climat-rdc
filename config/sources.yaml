@@ -8,9 +8,15 @@ food_prices:
   version: "2026-11-18"
   # Fichier déjà présent localement (prioritaire s'il existe).
   local_path: "data/landing/COD_RTFP_mkt_2007_2026-11-18.csv"
-  # Lien direct du bouton « Télécharger » (ZIP de 14,13 Mo) de la version ci-dessus.
-  # Utilisé quand le fichier local_path n'existe pas (clone vierge).
-  source_url: "https://microdata.worldbank.org/catalog/4490/download/361407"
+  # Le site de la Banque mondiale refuse les téléchargements automatiques
+  # (erreur 500). Le ZIP d'origine, non modifié, est donc republié dans une
+  # Release GitHub du dépôt, avec attribution. Utilisé quand local_path
+  # n'existe pas (clone vierge).
+  source_url: "https://github.com/Jenovickbg/agri-prix-climat-rdc/releases/download/donnees-2026-11-18/COD_RTFP_mkt_2007_2026-11-18.zip"
+  # Page officielle de la source (attribution).
+  source_page: "https://microdata.worldbank.org/catalog/4490"
+  # Empreinte SHA-256 du CSV d'origine : garantit que le fichier n'a pas changé.
+  expected_sha256: "698540215053e3cb2d29566a40b095514e9427e56c667f5ad25bb686ce851ec2"
   expected_min_rows: 50000
   expected_currency: "CDF"
   products:

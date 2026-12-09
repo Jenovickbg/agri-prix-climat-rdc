@@ -189,3 +189,15 @@ def test_download_extracts_csv_from_zip(tmp_path, monkeypatch):
     cfg = {"local_path": str(tmp_path / "absent.csv"), "source_url": "https://example.invalid/f"}
     raw, name = food_prices.fetch_source(cfg)
     assert name == "COD_RTFP_mkt_test.csv" and raw == b"a,b\n1,2\n"
+
+
+def test_download_checks_sha256(tmp_path, monkeypatch):
+    import hashlib
+
+    monkeypatch.setattr(food_prices.requests, "get", lambda *a, **k: FakeHttp(b"a,b\n1,2\n"))
+    cfg = {"local_path": str(tmp_path / "absent.csv"), "source_url": "https://example.invalid/f.csv",
+           "expected_sha256": hashlib.sha256(b"a,b\n1,2\n").hexdigest()}
+    assert food_prices.fetch_source(cfg)[0] == b"a,b\n1,2\n"
+    cfg["expected_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="SHA-256"):
+        food_prices.fetch_source(cfg)

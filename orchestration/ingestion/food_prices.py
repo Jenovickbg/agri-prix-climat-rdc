@@ -15,6 +15,7 @@ Usage :
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import sys
 import zipfile
@@ -52,7 +53,18 @@ def expected_columns(products: list[str]) -> list[str]:
 
 
 def fetch_source(cfg: dict) -> tuple[bytes, str]:
-    """Renvoie le contenu CSV et le nom du fichier source."""
+    """Renvoie le contenu CSV et le nom du fichier source, après contrôle d'empreinte."""
+    raw, name = _read_source(cfg)
+    expected = cfg.get("expected_sha256")
+    if expected:
+        actual = hashlib.sha256(raw).hexdigest()
+        if actual != expected:
+            raise ValueError(f"Empreinte SHA-256 inattendue pour {name} : {actual} (attendue {expected})")
+        log.info("Empreinte SHA-256 vérifiée pour %s", name)
+    return raw, name
+
+
+def _read_source(cfg: dict) -> tuple[bytes, str]:
     local = project_path(cfg["local_path"])
     if local.exists():
         log.info("Source locale : %s", local)
