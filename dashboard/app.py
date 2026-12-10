@@ -60,14 +60,15 @@ if selection.empty:
 
 k = data.kpis(selection)
 c1, c2, c3, c4, c5 = st.columns(5)
-c1.metric(f"Prix de {name.lower()} ({k['last_month']:%m/%Y})", fr(k["price_close"], ",.0f") + " CDF",
-          None if pd.isna(k["change_12m_pct"]) else "prix moyen : " + fr(k["change_12m_pct"], "+.1f") + " % sur 12 mois",
+c1.metric(f"Prix ({k['last_month']:%m/%Y})", fr(k["price_close"], ",.0f") + " CDF",
+          None if pd.isna(k["change_12m_pct"]) else fr(k["change_12m_pct"], "+.1f") + " % en 12 mois",
+          help="Prix moyen pondéré par le nombre de marchés ; variation par rapport au même mois un an plus tôt.",
           delta_color="inverse")
-c2.metric(f"Inflation annuelle ({k['last_month']:%m/%Y})",
+c2.metric("Inflation des marchés",
           "n.d." if pd.isna(k["inflation_yoy"]) else fr(k["inflation_yoy"], "+.1f") + " %",
           help="Moyenne des inflations sur un an calculées par la Banque mondiale pour chaque marché. "
                "Elle peut différer de l'évolution du prix moyen, qui dépend aussi du poids de chaque province.")
-c3.metric("Volatilité sur 12 mois",
+c3.metric("Volatilité (12 mois)",
           "n.d." if pd.isna(k["volatility_12m_cv"]) else fr(100 * k["volatility_12m_cv"], ".1f") + " %",
           help="Coefficient de variation du prix (écart type / moyenne) sur 12 mois glissants.")
 c4.metric("Prix observés", fr(100 * k["observed_share"], ".0f") + " %",
@@ -125,9 +126,10 @@ with right:
     long = data.climate_long(climate, observed=observed_only)
     long.loc[long["n"] < MIN_N, "corr"] = None  # échantillon trop petit : case grise
     long["décalage"] = long["lag"].map(lambda k: "même mois" if k == 0 else f"{k} mois avant")
+    order = ["même mois", "1 mois avant", "2 mois avant", "3 mois avant"]
     long["libellé"] = long["corr"].map(lambda c: "n.d." if pd.isna(c) else fr(c, "+.2f"))
-    x = alt.X("décalage:N", sort=["même mois", "1 mois avant", "2 mois avant", "3 mois avant"],
-              title="Anomalie de pluie")
+    x = alt.X("décalage:N", sort=order, title="Anomalie de pluie",
+              axis=alt.Axis(labelAngle=0, labelLimit=120, orient="top"))
     y = alt.Y("product_name_fr:N", title=None, sort=alt.EncodingSortField("origin_type"),
               axis=alt.Axis(labelOverlap=False, labelLimit=200))
     grid = alt.Chart(long).encode(x=x, y=y)

@@ -2,7 +2,7 @@
 
 Plateforme de données de bout en bout (Capstone Big Data & Data Engineering, FASI, Université Protestante au Congo). Secteur : **agriculture**.
 
-> **État du projet : phases 1 à 4 terminées** (cadrage, infrastructure, ingestion, Data Warehouse et modélisation dbt). À venir : tableau de bord Streamlit (phase 5).
+> **État du projet : phases 1 à 5 terminées** (cadrage, infrastructure, ingestion, Data Warehouse, modélisation dbt et tableau de bord). À venir : industrialisation et soumission (test sur clone vierge, vidéo).
 
 | Phase | Livrable | État |
 |---|---|---|
@@ -10,7 +10,7 @@ Plateforme de données de bout en bout (Capstone Big Data & Data Engineering, FA
 | 2. Infrastructure et conteneurisation | Terraform (GCS + BigQuery), `docker-compose` avec Airflow | Terminé |
 | 3. Ingestion et Data Lake | DAG Airflow, Parquet dans GCS, tables brutes dans BigQuery | Terminé |
 | 4. Analytics engineering | Projet dbt, schéma en étoile, tests, lignage | Terminé |
-| 5. Business intelligence | Dashboard Streamlit | À venir |
+| 5. Business intelligence | Dashboard Streamlit | Terminé |
 
 ## Problématique
 
@@ -41,7 +41,7 @@ Traitement par lots (batch) sur Google Cloud Platform.
 | 3. Data Lake (Bronze) | Google Cloud Storage, Parquet | `gs://<projet>-datalake/bronze/...` : un fichier de prix par version, un fichier météo par marché |
 | 4. Data Warehouse | BigQuery | `raw.food_prices` et `raw.weather_daily`, partitionnées par mois et clusterisées par `geo_id` |
 | 5. Analytics engineering | dbt 1.12 | Staging, intermédiaire, schéma en étoile (faits partitionnés et clusterisés), 50 tests, lignage |
-| 6. Restitution | Streamlit | Tableau de bord interactif (phase 5) |
+| 6. Restitution | Streamlit 1.68 | Tableau de bord interactif : 2 tuiles catégorielles, 1 tuile chronologique, filtres, constats calculés |
 
 ### Choix technologiques
 
@@ -94,6 +94,31 @@ ingerer_prix -> ingerer_meteo -> envoyer_vers_gcs -> charger_prix_bigquery  --> 
 La classification des produits en `local`, `mixte` ou `souvent_importe` ([dbt/seeds/products.csv](dbt/seeds/products.csv)) est indicative ; elle sert à comparer le lien climat-prix entre produits locaux et produits souvent importés.
 
 Documentation et lignage interactifs : après une exécution du DAG, ouvrir `dbt/target/static_index.html` dans un navigateur.
+
+## Tableau de bord
+
+![Évolution du prix du maïs et anomalie de pluie](docs/dashboard/evolution_prix_pluie.png)
+
+![Inflation par province et lien pluie-prix](docs/dashboard/provinces_correlations.png)
+
+Lancement en une ligne, après une exécution du pipeline : `docker compose up -d dashboard`, puis http://localhost:8501.
+
+| Tuile | Type | Contenu |
+|---|---|---|
+| Évolution du prix et anomalie de pluie | Chronologique | Prix mensuel estimé et observé ; écart de la pluie à la normale, décalé de 0 à 3 mois |
+| Inflation par province | Catégorielle | Inflation des 12 derniers mois, avec le nombre de marchés de chaque province |
+| Lien pluie-prix par produit | Catégorielle | Corrélation pluie-variation des prix, 15 produits × 4 décalages, prix observés ou estimés |
+
+Filtres : produit, provinces, période, décalage de la pluie, prix observés seulement. Deux requêtes BigQuery mises en cache une heure ; les filtres ne relancent pas de requête.
+
+### Principaux constats
+
+- Le prix du maïs a plus que doublé en francs congolais depuis 2017 (prix nominaux).
+- Sur les 12 derniers mois, l'inflation du maïs va de +29,7 % (Sud-Ubangi) à -33,4 % (Lomami).
+- Seuls 11 % des prix sont observés sur le terrain.
+- **Le lien mensuel entre anomalie de pluie et variation des prix est quasi nul pour les 15 produits** (corrélations entre -0,03 et +0,05 sur les prix observés).
+
+Détails, interprétation et limites : [docs/insights.md](docs/insights.md).
 
 ## Optimisation BigQuery
 
@@ -161,7 +186,13 @@ SELECT COUNT(*) FROM `<ID_DU_PROJET>.raw.food_prices`;    -- 51 863
 SELECT COUNT(*) FROM `<ID_DU_PROJET>.raw.weather_daily`;  -- 1 571 184
 ```
 
-### 5. Arrêter et nettoyer
+### 5. Ouvrir le tableau de bord
+
+```bash
+docker compose up -d dashboard   # http://localhost:8501
+```
+
+### 6. Arrêter et nettoyer
 
 ```bash
 docker compose down              # arrêter Airflow (les données sont conservées)
@@ -177,7 +208,7 @@ pip install -r requirements.txt
 python -m pytest -q tests
 ```
 
-21 tests : lecture des sources, reprises et idempotence de l'ingestion, contrôle d'empreinte, envoi vers GCS, contrôles BigQuery, mesure d'optimisation. Aucun accès au cloud n'est nécessaire.
+31 tests : tableau de bord (calculs et rendu complet sur données factices), lecture des sources, reprises et idempotence de l'ingestion, contrôle d'empreinte, envoi vers GCS, contrôles BigQuery, mesure d'optimisation. Aucun accès au cloud n'est nécessaire.
 
 ## Sécurité
 
@@ -195,10 +226,10 @@ python -m pytest -q tests
 │   ├── dags/                # DAGs Airflow
 │   └── ingestion/           # Ingestion, envoi GCS, chargement BigQuery, mesures
 ├── terraform/               # main.tf, variables.tf, outputs.tf
-├── dashboard/               # Tableau de bord Streamlit (phase 5)
-├── docs/                    # Architecture, lignage dbt, dictionnaire, qualité, optimisation
+├── dashboard/               # Tableau de bord Streamlit (app.py, data.py, Dockerfile)
+├── docs/                    # Architecture, lignage dbt, dictionnaire, qualité, optimisation, constats
 ├── tests/                   # Tests pytest
-├── docker-compose.yml       # Airflow 3.3.2 (avec dbt) + PostgreSQL
+├── docker-compose.yml       # Airflow 3.3.2 (avec dbt), PostgreSQL, dashboard
 ├── Dockerfile               # Image Airflow du projet
 ├── requirements.txt         # Dépendances Python (hors Docker)
 ├── requirements-airflow.txt # Bibliothèques ajoutées à l'image Airflow
