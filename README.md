@@ -75,7 +75,7 @@ ingerer_prix -> ingerer_meteo -> envoyer_vers_gcs -> charger_prix_bigquery  --> 
 | `dbt_build` | Seed, modèles et 50 tests dbt ; un test en échec fait échouer la tâche |
 | `dbt_docs` | Documentation et graphe de lignage (`dbt/target/static_index.html`) |
 
-**Idempotence et reprises.** Relancer le DAG donne le même résultat sans doublon (tables brutes et modèles dbt remplacés) (vérifié sur deux exécutions consécutives). Chaque tâche est retentée deux fois en cas d'échec ; un échec partiel de la météo ne retélécharge que les marchés manquants.
+**Idempotence et reprises.** Relancer le DAG donne le même résultat sans doublon : les tables brutes et les modèles dbt sont remplacés (vérifié sur plusieurs exécutions consécutives). Chaque tâche est retentée deux fois en cas d'échec ; un échec partiel de la météo ne retélécharge que les marchés manquants.
 
 ## Modélisation dbt
 
@@ -132,6 +132,19 @@ Partitionnement et clustering mesurés sur les données réelles, contre une cop
 
 Le partitionnement est l'optimisation décisive pour les requêtes du projet, qui portent surtout sur des périodes. Le clustering est en place mais sans effet mesurable à ce volume : les partitions (moins de 10 Mo) sont trop petites pour être découpées en blocs. Analyse complète, justification et limites : [docs/optimisation_bigquery.md](docs/optimisation_bigquery.md).
 
+## Correspondance avec la grille d'évaluation
+
+| Critère | Où le vérifier |
+|---|---|
+| 1. Problématique et dataset | [Problématique](#problématique), [Données](#données), [dictionnaire](docs/dictionnaire_donnees.md), [qualité](docs/qualite_donnees.md) |
+| 2. Cloud et IaC | [`terraform/`](terraform) : bucket GCS, datasets BigQuery et services créés par `terraform apply` |
+| 3. Ingestion et orchestration | [Pipeline Airflow](#pipeline-airflow) : DAG de bout en bout, idempotence, reprises |
+| 4. Data Warehouse et optimisation | [Optimisation BigQuery](#optimisation-bigquery) et [mesures détaillées](docs/optimisation_bigquery.md) |
+| 5. dbt et qualité | [Modélisation dbt](#modélisation-dbt) : schéma en étoile, 50 tests, lignage |
+| 6. Dashboard | [Tableau de bord](#tableau-de-bord) et [constats](docs/insights.md) |
+| 7. Reproductibilité | [Reproduire le projet](#reproduire-le-projet), [Sécurité](#sécurité) |
+| Bonus | 36 tests pytest, [Makefile](Makefile) |
+
 ## Reproduire le projet
 
 ### Prérequis
@@ -167,15 +180,16 @@ cd ..
 
 ```bash
 cp .env.example .env    # Windows : copy
-# Renseigner dans .env : GCP_PROJECT_ID, GCS_BUCKET, GCP_CREDENTIALS_FILE,
-# et AIRFLOW_JWT_SECRET, généré par :
+# Renseigner dans .env : GCP_PROJECT_ID, GCS_BUCKET (sortie de terraform output),
+# GCP_CREDENTIALS_FILE (chemin du fichier créé par gcloud auth application-default login),
+# AIRFLOW_JWT_SECRET et AIRFLOW_DB_PASSWORD : deux valeurs différentes, générées par
 python -c "import secrets; print(secrets.token_urlsafe(32))"
 
 docker compose up -d --build
 docker compose ps       # airflow-apiserver : healthy
 ```
 
-Interface : http://localhost:8080 (accès local uniquement).
+Interface : http://localhost:8080 (accès local uniquement, sans écran de connexion).
 
 ### 4. Exécuter le pipeline
 
@@ -204,18 +218,21 @@ Avec `make` : `make tf-apply`, `make up`, `make down`, `make test`, etc. (voir l
 ### Tests
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements.txt -r dashboard/requirements.txt
 python -m pytest -q tests
 ```
 
-31 tests : tableau de bord (calculs et rendu complet sur données factices), lecture des sources, reprises et idempotence de l'ingestion, contrôle d'empreinte, envoi vers GCS, contrôles BigQuery, mesure d'optimisation. Aucun accès au cloud n'est nécessaire.
+36 tests, sans aucun accès au cloud : lecture des sources, reprises et idempotence de l'ingestion, contrôle d'empreinte, envoi vers GCS, contrôles BigQuery, mesure d'optimisation, calculs et rendu complet du tableau de bord sur des données factices, hygiène de sécurité. Sans `dashboard/requirements.txt`, le test de rendu du tableau de bord est ignoré.
 
 ## Sécurité
 
 - Aucun secret n'est versionné : `.env`, `terraform.tfvars`, l'état Terraform et les fichiers d'identifiants sont exclus par le [`.gitignore`](.gitignore).
 - [`.env.example`](.env.example) et [`terraform.tfvars.example`](terraform/terraform.tfvars.example) décrivent les variables sans valeur réelle.
 - Le bucket refuse tout accès public (`public_access_prevention = enforced`) ; l'interface Airflow n'écoute que sur `127.0.0.1`.
-- La base PostgreSQL d'Airflow utilise des identifiants locaux par défaut (`airflow`) ; elle n'expose aucun port hors du réseau Docker et ne contient que les métadonnées d'Airflow.
+- Le mot de passe de la base PostgreSQL d'Airflow et le secret partagé des conteneurs Airflow viennent du fichier `.env` ; `docker compose` refuse de démarrer s'ils manquent. La base n'expose aucun port hors du réseau Docker.
+- Les interfaces (Airflow sur le port 8080, tableau de bord sur le port 8501) n'écoutent que sur `127.0.0.1` ; Airflow n'a pas d'écran de connexion, ce qui n'est acceptable que pour cet usage local.
+- Le tableau de bord n'utilise que les identifiants locaux ; une clé de compte de service n'est nécessaire que pour un hébergement en ligne, et irait alors dans les secrets Streamlit (`dashboard/.streamlit/secrets.toml`, exclu de Git).
+- Ces règles sont vérifiées automatiquement par `tests/test_securite.py` : variables de `docker-compose.yml` toutes décrites dans `.env.example`, aucun mot de passe en clair, fichiers sensibles ignorés par Git, interfaces limitées à la machine locale.
 
 ## Structure du dépôt
 
@@ -231,7 +248,7 @@ python -m pytest -q tests
 ├── tests/                   # Tests pytest
 ├── docker-compose.yml       # Airflow 3.3.2 (avec dbt), PostgreSQL, dashboard
 ├── Dockerfile               # Image Airflow du projet
-├── requirements.txt         # Dépendances Python (hors Docker)
+├── requirements.txt         # Dépendances Python des scripts et des tests (hors Docker)
 ├── requirements-airflow.txt # Bibliothèques ajoutées à l'image Airflow
 ├── .env.example
 ├── .gitignore

@@ -10,7 +10,7 @@ pip install -r requirements.txt
 
 ## 1. Prix (Banque mondiale)
 
-Placer le fichier `COD_RTFP_mkt_2007_2026-11-18.csv` dans `data/landing/`, puis :
+Le fichier est téléchargé automatiquement depuis la [Release GitHub du dépôt](https://github.com/Jenovickbg/agri-prix-climat-rdc/releases/tag/donnees-2026-11-18) (empreinte SHA-256 vérifiée), sauf s'il est déjà présent dans `data/landing/` :
 
 ```bash
 python -m orchestration.ingestion.food_prices
@@ -18,7 +18,7 @@ python -m orchestration.ingestion.food_prices
 
 Résultat attendu : `OK : 51863 lignes, 133 colonnes, 217 marchés` (216 marchés réels plus la ligne « Market Average »).
 
-Pour que le pipeline télécharge lui-même ce fichier, copier le lien du bouton « Télécharger » de la version 2026-11-18 sur la page de la Banque mondiale et le coller dans `food_prices.source_url` de `config/sources.yaml`.
+Le site de la Banque mondiale refuse les téléchargements automatiques (erreur 500) : c'est pourquoi le ZIP d'origine, non modifié, est republié dans la Release, avec attribution. Le lien et l'empreinte attendue sont dans `config/sources.yaml`.
 
 ## 2. Météo (NASA POWER)
 
@@ -52,6 +52,8 @@ python -m pytest -q tests
 
 Avec `make` installé, `make data` enchaîne les étapes 1 à 3 et `make test` lance les tests.
 
-## Ce qui viendra ensuite
+## Dans le pipeline
 
-Ces scripts sont la couche Bronze locale. À l'étape d'ingestion du guide, le DAG Airflow ou Kestra les appellera dans le même ordre (prix, puis météo) et déposera les Parquet dans Google Cloud Storage au lieu de `data/bronze/`.
+Ce mode d'emploi sert au développement et au diagnostic. En exploitation, ces mêmes scripts sont appelés par le
+DAG Airflow `pipeline_prix_climat` (prix, puis météo), qui envoie ensuite les Parquet dans Google Cloud Storage,
+les charge dans BigQuery et lance dbt : voir le [README](../README.md).

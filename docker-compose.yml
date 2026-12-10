@@ -13,7 +13,7 @@ x-airflow-common: &airflow-common
   user: "${AIRFLOW_UID:-50000}:0"
   environment: &airflow-env
     AIRFLOW__CORE__EXECUTOR: LocalExecutor
-    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:?Renseigner AIRFLOW_DB_PASSWORD dans .env}@postgres/airflow
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
     AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/project/orchestration/dags
@@ -53,7 +53,7 @@ services:
     image: postgres:16
     environment:
       POSTGRES_USER: airflow
-      POSTGRES_PASSWORD: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:?Renseigner AIRFLOW_DB_PASSWORD dans .env}
       POSTGRES_DB: airflow
     volumes:
       - postgres-db:/var/lib/postgresql/data
@@ -114,11 +114,11 @@ services:
     image: agri-prix-climat-rdc/dashboard
     environment:
       GOOGLE_APPLICATION_CREDENTIALS: /app/gcp/credentials.json
-      GOOGLE_CLOUD_PROJECT: ${GCP_PROJECT_ID}
+      GOOGLE_CLOUD_PROJECT: ${GCP_PROJECT_ID:?Renseigner GCP_PROJECT_ID dans .env}
       GCP_PROJECT_ID: ${GCP_PROJECT_ID}
       BQ_DATASET_ANALYTICS: ${BQ_DATASET_ANALYTICS:-analytics}
     volumes:
-      - ${GCP_CREDENTIALS_FILE}:/app/gcp/credentials.json:ro
+      - ${GCP_CREDENTIALS_FILE:?Renseigner GCP_CREDENTIALS_FILE dans .env}:/app/gcp/credentials.json:ro
     ports:
       - "127.0.0.1:8501:8501"
     restart: unless-stopped
