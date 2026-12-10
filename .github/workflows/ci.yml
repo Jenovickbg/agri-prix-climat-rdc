@@ -1,0 +1,121 @@
+# Intégration continue : à chaque push et pull request, sans aucun accès à Google Cloud.
+# Vérifie les tests Python, le chargement des DAGs Airflow, le projet dbt,
+# les fichiers Terraform et la configuration Docker Compose.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AIRFLOW_VERSION: "3.3.2"
+  PYTHON_VERSION: "3.12"
+  DBT_CORE_VERSION: "1.12.8"
+  DBT_BIGQUERY_VERSION: "1.12.5"
+  # Valeurs factices : rien n'est exécuté sur le cloud.
+  GCP_PROJECT_ID: ci-projet-factice
+  GCS_BUCKET: ci-bucket-factice
+  DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+
+jobs:
+  tests:
+    name: Tests pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Installer les dépendances
+        run: pip install -r requirements.txt -r dashboard/requirements.txt
+      - name: Lancer les tests
+        run: python -m pytest -v tests
+
+  dags:
+    name: Chargement des DAGs Airflow
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Installer Airflow (contraintes officielles)
+        run: |
+          pip install "apache-airflow==${AIRFLOW_VERSION}" -r requirements-airflow.txt \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-${AIRFLOW_VERSION}/constraints-${PYTHON_VERSION}.txt"
+      - name: Charger tous les DAGs
+        env:
+          AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          python - <<'PY'
+          from airflow.dag_processing.dagbag import DagBag
+
+          bag = DagBag(dag_folder="orchestration/dags")
+          if bag.import_errors:
+              for path, err in bag.import_errors.items():
+                  print(f"ERREUR {path}\n{err}")
+              raise SystemExit(1)
+          expected = {"pipeline_prix_climat", "preuve_optimisation_bigquery", "verification_environnement"}
+          missing = expected - set(bag.dags)
+          if missing:
+              raise SystemExit(f"DAGs absents : {missing}")
+          tasks = [t.task_id for t in bag.dags["pipeline_prix_climat"].topological_sort()]
+          print(f"{len(bag.dags)} DAGs chargés ; pipeline_prix_climat : {' -> '.join(tasks)}")
+          PY
+
+  dbt:
+    name: Validation du projet dbt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+      - name: Installer dbt
+        run: pip install "dbt-core==${DBT_CORE_VERSION}" "dbt-bigquery==${DBT_BIGQUERY_VERSION}"
+      - name: Analyser le projet (sans connexion à BigQuery)
+        run: dbt parse --project-dir dbt --profiles-dir dbt
+      - name: Lister les modèles, seeds et tests
+        run: dbt ls --project-dir dbt --profiles-dir dbt --resource-type model --resource-type seed --resource-type test
+
+  terraform:
+    name: Validation Terraform
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.17.3"
+      - name: Formatage
+        run: terraform fmt -check -recursive -diff
+      - name: Initialisation (sans état distant)
+        run: terraform init -backend=false
+      - name: Validation
+        run: terraform validate
+
+  compose:
+    name: Configuration Docker Compose
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Valider docker-compose.yml avec les variables de .env.example
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          echo "docker-compose.yml valide ; services : $(docker compose config --services | tr '\n' ' ')"
