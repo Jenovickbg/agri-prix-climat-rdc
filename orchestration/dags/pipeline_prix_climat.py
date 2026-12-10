@@ -7,10 +7,13 @@
   4. chargement dans BigQuery : raw.food_prices et raw.weather_daily
      (partitionnées par mois, clusterisées par geo_id)
   5. contrôle : BigQuery contient exactement les lignes des fichiers Parquet
+  6. dbt build : seed, modèles staging, intermédiaires et marts (schéma en
+     étoile, tables partitionnées et clusterisées), puis tous les tests
+  7. dbt docs generate : documentation et graphe de lignage
 
 Idempotence : relancer le DAG donne le même résultat, sans doublon
 (fichiers déjà téléchargés sautés, objets GCS identiques non renvoyés,
-tables BigQuery remplacées). Chaque tâche est retentée en cas d'échec.
+tables BigQuery et modèles dbt remplacés). Chaque tâche est retentée en cas d'échec.
 """
 
 from __future__ import annotations
@@ -121,10 +124,22 @@ def pipeline_prix_climat():
         check_row_count(client, s["weather_table"],
                         local_row_count(list(s["weather_dir"].glob("*.parquet"))))
 
+    @task.bash(cwd="/opt/airflow/project/dbt")
+    def dbt_build() -> str:
+        # Crée les tables puis lance les tests ; un test en échec fait échouer la tâche.
+        return '"$DBT_BIN" build --project-dir "$DBT_PROJECT_DIR" --profiles-dir "$DBT_PROFILES_DIR"'
+
+    @task.bash(cwd="/opt/airflow/project/dbt")
+    def dbt_docs() -> str:
+        # Documentation et graphe de lignage : dbt/target/static_index.html
+        return '"$DBT_BIN" docs generate --static --project-dir "$DBT_PROJECT_DIR" --profiles-dir "$DBT_PROFILES_DIR"'
+
     # La météo lit la liste des marchés dans le fichier des prix : elle vient après.
     envoi = envoyer_vers_gcs()
     ingerer_prix() >> ingerer_meteo() >> envoi
-    envoi >> [charger_prix_bigquery(), charger_meteo_bigquery()] >> controler_volumes()
+    controle = controler_volumes()
+    envoi >> [charger_prix_bigquery(), charger_meteo_bigquery()] >> controle
+    controle >> dbt_build() >> dbt_docs()
 
 
 pipeline_prix_climat()

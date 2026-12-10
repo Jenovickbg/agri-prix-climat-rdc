@@ -1,0 +1,101 @@
+version: 2
+
+models:
+  - name: dim_market
+    description: Dimension marché (216 marchés, 25 provinces).
+    columns:
+      - name: geo_id
+        description: Identifiant du marché (clé primaire).
+        data_tests: [unique, not_null]
+      - name: province
+        data_tests: [not_null]
+      - name: province_market_count
+        description: Nombre de marchés de la province, à afficher à côté des moyennes provinciales.
+
+  - name: dim_product
+    description: Dimension produit (15 produits).
+    columns:
+      - name: product
+        description: Code du produit (clé primaire).
+        data_tests: [unique, not_null]
+      - name: origin_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [local, mixte, souvent_importe]
+
+  - name: dim_date
+    description: Dimension mois, sur toute la période des prix.
+    columns:
+      - name: month_date
+        description: Premier jour du mois (clé primaire).
+        data_tests: [unique, not_null]
+
+  - name: fact_food_price
+    description: >
+      Fait prix : un produit, un marché, un mois. Partitionnée par année sur price_month,
+      clusterisée par produit puis marché.
+    columns:
+      - name: geo_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_market')
+                field: geo_id
+      - name: product
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product
+      - name: price_month
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: month_date
+      - name: price_close
+        data_tests: [not_null]
+      - name: is_observed
+        data_tests: [not_null]
+
+  - name: fact_weather_daily
+    description: >
+      Fait météo : un marché, un jour. Partitionnée par année sur obs_date, clusterisée par marché.
+    columns:
+      - name: geo_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_market')
+                field: geo_id
+      - name: obs_date
+        data_tests: [not_null]
+      - name: month_date
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: month_date
+
+  - name: mart_price_climate
+    description: >
+      Table métier du dashboard : prix, attributs du marché et du produit, météo du mois et des
+      3 mois précédents, volatilité sur 12 mois. Partitionnée par année, clusterisée par produit,
+      province puis marché.
+    columns:
+      - name: geo_id
+        data_tests: [not_null]
+      - name: product
+        data_tests: [not_null]
+      - name: price_month
+        data_tests: [not_null]
+      - name: rain_anomaly_pct_lag1
+        description: Anomalie de pluie du mois précédent (%).
+      - name: volatility_12m_cv
+        description: Coefficient de variation du prix de clôture sur 12 mois glissants (écart type / moyenne).

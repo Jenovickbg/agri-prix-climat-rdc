@@ -1,0 +1,18 @@
+version: 2
+
+models:
+  - name: int_weather_monthly
+    description: Météo mensuelle par marché, normale du mois calendaire (2007-2026) et anomalies.
+    columns:
+      - name: geo_id
+        data_tests: [not_null]
+      - name: month_date
+        data_tests: [not_null]
+      - name: rain_mm
+        description: Cumul de pluie du mois (mm).
+      - name: rain_anomaly_pct
+        description: Écart du cumul de pluie à la normale du même mois (%).
+      - name: temp_anomaly_c
+        description: Écart de la température moyenne à la normale du même mois (°C).
+      - name: days_observed
+        description: Nombre de jours de mesure dans le mois (novembre 2026 inclus en entier).

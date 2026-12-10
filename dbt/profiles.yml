@@ -1,0 +1,16 @@
+# Connexion BigQuery. Aucun secret : les identifiants viennent de
+# « gcloud auth application-default login » (méthode oauth) et les noms
+# des variables d'environnement définies dans .env.
+agri_prix_climat:
+  target: prod
+  outputs:
+    prod:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('GCP_PROJECT_ID') }}"
+      dataset: "{{ env_var('BQ_DATASET_ANALYTICS', 'analytics') }}"
+      location: "{{ env_var('GCP_REGION', 'europe-west1') }}"
+      threads: 4
+      priority: interactive
+      job_execution_timeout_seconds: 600
+      job_retries: 2

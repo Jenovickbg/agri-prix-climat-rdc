@@ -32,6 +32,11 @@ x-airflow-common: &airflow-common
     GCS_BUCKET: ${GCS_BUCKET:?Renseigner GCS_BUCKET dans .env}
     BQ_DATASET_RAW: ${BQ_DATASET_RAW:-raw}
     BQ_DATASET_ANALYTICS: ${BQ_DATASET_ANALYTICS:-analytics}
+    # dbt (installé dans l'image, environnement séparé)
+    DBT_BIN: /home/airflow/dbt-venv/bin/dbt
+    DBT_PROJECT_DIR: /opt/airflow/project/dbt
+    DBT_PROFILES_DIR: /opt/airflow/project/dbt
+    DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
   volumes:
     # Le dépôt entier : DAGs, scripts d'ingestion, configuration, data/
     - ./:/opt/airflow/project

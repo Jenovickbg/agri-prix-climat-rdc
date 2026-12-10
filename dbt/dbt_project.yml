@@ -1,0 +1,40 @@
+# Projet dbt : prix alimentaires et climat en RDC (couche analytique, BigQuery).
+name: agri_prix_climat
+version: "1.0.0"
+profile: agri_prix_climat
+require-dbt-version: [">=1.8.0", "<2.0.0"]
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+vars:
+  # Les 15 produits du fichier de la Banque mondiale (colonnes du format large).
+  products: [beans, cassava, cassava_flour, fish, fish_salted, fish_smoked, maize,
+             meat_beef, meat_goat, oil, plantains, rice, salt, sugar, wheat_flour]
+  # Au-delà de ce cumul quotidien (mm), une pluie est signalée comme extrême.
+  extreme_rain_mm: 300
+
+models:
+  agri_prix_climat:
+    +persist_docs:
+      relation: true
+      columns: true
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: table
+
+seeds:
+  agri_prix_climat:
+    +persist_docs:
+      relation: true
+      columns: true

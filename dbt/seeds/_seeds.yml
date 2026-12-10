@@ -1,0 +1,23 @@
+version: 2
+
+seeds:
+  - name: products
+    description: >
+      Table de référence des 15 produits : nom en français, unité, groupe et origine dominante.
+      L'origine (local, mixte, souvent_importe) est une classification indicative établie par le groupe,
+      utilisée pour comparer le lien climat-prix entre produits locaux et produits souvent importés.
+    config:
+      column_types:
+        product: string
+        product_name_fr: string
+        unit: string
+        product_group: string
+        origin_type: string
+    columns:
+      - name: product
+        data_tests: [unique, not_null]
+      - name: origin_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [local, mixte, souvent_importe]

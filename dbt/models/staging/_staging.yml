@@ -1,0 +1,42 @@
+version: 2
+
+models:
+  - name: stg_food_prices
+    description: Prix au format long (marché × mois × produit), sans les lignes « Market Average ».
+    columns:
+      - name: geo_id
+        data_tests: [not_null]
+      - name: product
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('products')
+                field: product
+      - name: price_month
+        data_tests: [not_null]
+      - name: price_close
+        description: Estimation de clôture du mois par la Banque mondiale (CDF par kg, ou par litre pour l'huile). Toujours renseignée.
+        data_tests: [not_null]
+      - name: price_observed
+        description: Prix réellement relevé sur le terrain ; vide quand il n'y a pas eu de relevé.
+      - name: is_observed
+        description: Vrai si un prix a été relevé sur le terrain ce mois-là.
+        data_tests: [not_null]
+  - name: stg_markets
+    description: Un marché par ligne.
+    columns:
+      - name: geo_id
+        data_tests: [unique, not_null]
+  - name: stg_weather_daily
+    description: Météo quotidienne renommée ; pluies extrêmes signalées.
+    columns:
+      - name: geo_id
+        data_tests: [not_null]
+      - name: obs_date
+        data_tests: [not_null]
+      - name: rain_mm
+        description: Pluie corrigée (mm/jour).
+        data_tests: [not_null]
+      - name: is_extreme_rain
+        description: Vrai au-delà de la variable extreme_rain_mm (300 mm/jour par défaut).

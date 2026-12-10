@@ -1,0 +1,16 @@
+product,product_name_fr,unit,product_group,origin_type
+beans,Haricots,kg,Légumineuses,local
+cassava,Manioc,kg,Tubercules et racines,local
+cassava_flour,Farine de manioc,kg,Tubercules et racines,local
+fish,Poisson frais,kg,Poissons,local
+fish_salted,Poisson salé,kg,Poissons,souvent_importe
+fish_smoked,Poisson fumé,kg,Poissons,local
+maize,Maïs,kg,Céréales,local
+meat_beef,Viande de bœuf,kg,Viandes,local
+meat_goat,Viande de chèvre,kg,Viandes,local
+oil,Huile végétale,l,Huiles,mixte
+plantains,Banane plantain,kg,Tubercules et racines,local
+rice,Riz,kg,Céréales,souvent_importe
+salt,Sel,kg,Condiments,souvent_importe
+sugar,Sucre,kg,Condiments,mixte
+wheat_flour,Farine de blé,kg,Céréales,souvent_importe

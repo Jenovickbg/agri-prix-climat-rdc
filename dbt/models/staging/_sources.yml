@@ -1,0 +1,25 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Tables brutes chargées par le DAG Airflow pipeline_prix_climat depuis le Data Lake.
+    schema: "{{ env_var('BQ_DATASET_RAW', 'raw') }}"
+    tables:
+      - name: food_prices
+        description: >
+          Prix alimentaires mensuels de la Banque mondiale (Real Time Food Prices, RDC), format large :
+          une ligne par marché et par mois, 15 produits en colonnes. Partitionnée par mois, clusterisée par geo_id.
+        columns:
+          - name: geo_id
+            description: Identifiant du marché.
+            data_tests: [not_null]
+          - name: price_date
+            description: Premier jour du mois.
+            data_tests: [not_null]
+      - name: weather_daily
+        description: Météo quotidienne NASA POWER par marché. Partitionnée par mois, clusterisée par geo_id.
+        columns:
+          - name: geo_id
+            data_tests: [not_null]
+          - name: obs_date
+            data_tests: [not_null]

@@ -24,3 +24,6 @@ venv/
 dbt/target/
 dbt/logs/
 dbt/dbt_packages/
+
+# dbt : identifiant local anonyme
+dbt/.user.yml

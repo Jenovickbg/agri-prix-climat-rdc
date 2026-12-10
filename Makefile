@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: install ingest-prices ingest-weather data profile test tf-init tf-plan tf-apply tf-destroy up down logs
+.PHONY: install ingest-prices ingest-weather data profile test tf-init tf-plan tf-apply tf-destroy up down logs dbt-build dbt-docs
 
 install:          ## Installer les dépendances Python
 	$(PYTHON) -m pip install -r requirements.txt
@@ -39,3 +39,9 @@ down:             ## Docker : arrêter Airflow
 
 logs:             ## Docker : suivre les journaux d'Airflow
 	docker compose logs -f airflow-apiserver airflow-scheduler airflow-dag-processor
+
+dbt-build:        ## dbt : modèles et tests (dans le conteneur Airflow)
+	docker compose exec airflow-scheduler bash -c 'cd $$DBT_PROJECT_DIR && $$DBT_BIN build'
+
+dbt-docs:         ## dbt : documentation et lignage -> dbt/target/static_index.html
+	docker compose exec airflow-scheduler bash -c 'cd $$DBT_PROJECT_DIR && $$DBT_BIN docs generate --static'
