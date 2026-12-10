@@ -107,14 +107,18 @@ class FakeJob:
 
 
 class FakeBenchClient:
-    """Simule BigQuery : la table optimisée lit 10 fois moins que la copie."""
+    """Simule BigQuery : la copie brute lit 1000, le clustering seul 300, la table du projet 100."""
 
     def __init__(self):
         self.sql, self.deleted = [], []
 
     def query(self, sql, job_config=None):
         self.sql.append(sql)
-        return FakeJob(1000 if "_plain" in sql else 100)
+        if "_plain" in sql and not sql.startswith("CREATE"):
+            return FakeJob(1000)
+        if "_cluster" in sql and not sql.startswith("CREATE"):
+            return FakeJob(300)
+        return FakeJob(100)
 
     def delete_table(self, table, not_found_ok=False):
         self.deleted.append(table)
@@ -122,18 +126,30 @@ class FakeBenchClient:
 
 def test_benchmark_compares_and_cleans_up(tmp_path):
     client = FakeBenchClient()
-    results = bq_optimisation.run_benchmark(client, "p.raw.weather", "p.raw._plain")
-    assert client.sql[0].startswith("CREATE OR REPLACE TABLE `p.raw._plain`")
+    results = bq_optimisation.run_benchmark(client, "p.raw.weather", "p.raw._plain", "p.raw._cluster")
+    assert client.sql[0].startswith("CREATE OR REPLACE TABLE `p.raw._plain` AS")
+    assert "CLUSTER BY geo_id" in client.sql[1] and "PARTITION" not in client.sql[1]
+    assert [round(r["gain_cluster"]) for r in results] == [70, 70, 70]
     assert [r["gain"] for r in results] == [90.0, 90.0, 90.0]
-    assert client.deleted == ["p.raw._plain"]  # la copie est toujours supprimée
+    assert client.deleted == ["p.raw._plain", "p.raw._cluster"]  # copies toujours supprimées
 
     out = tmp_path / "rapport.md"
-    bq_optimisation.write_report(results, {"rows": 1571184, "bytes": 200_000_000}, out)
+    bq_optimisation.write_report(results, {"rows": 1571184, "bytes": 219_250_000, "partitions": 239}, out)
     text = out.read_text(encoding="utf-8")
-    assert "1 571 184 lignes" in text and "**90,0 %**" in text
+    assert "1 571 184 lignes" in text and "239 partitions" in text
+    assert "**90,0 %**" in text and "(70,0 %)" in text
+    assert "il est donc efficace" in text  # conclusion adaptée au gain mesuré
 
 
-def test_benchmark_deletes_copy_even_on_error():
+def test_report_states_limited_clustering_honestly(tmp_path):
+    r = [{**q, "sans": 100, "cluster": 99, "avec": 5, "gain_cluster": 1.0, "gain": 95.0}
+         for q in bq_optimisation.BENCHMARK_QUERIES]
+    out = tmp_path / "r.md"
+    bq_optimisation.write_report(r, {"rows": 1, "bytes": 219_250_000, "partitions": 239}, out)
+    assert "son effet reste limité" in out.read_text(encoding="utf-8")
+
+
+def test_benchmark_deletes_copies_even_on_error():
     class Failing(FakeBenchClient):
         def query(self, sql, job_config=None):
             if sql.startswith("SELECT"):
@@ -142,5 +158,5 @@ def test_benchmark_deletes_copy_even_on_error():
 
     client = Failing()
     with pytest.raises(RuntimeError):
-        bq_optimisation.run_benchmark(client, "p.raw.weather", "p.raw._plain")
-    assert client.deleted == ["p.raw._plain"]
+        bq_optimisation.run_benchmark(client, "p.raw.weather", "p.raw._plain", "p.raw._cluster")
+    assert client.deleted == ["p.raw._plain", "p.raw._cluster"]
