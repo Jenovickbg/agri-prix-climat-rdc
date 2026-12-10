@@ -27,3 +27,6 @@ dbt/dbt_packages/
 
 # dbt : identifiant local anonyme
 dbt/.user.yml
+
+# Streamlit : secrets (compte de service pour l'hébergement en ligne)
+dashboard/.streamlit/secrets.toml

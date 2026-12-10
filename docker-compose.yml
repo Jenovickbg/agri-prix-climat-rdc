@@ -108,6 +108,21 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Tableau de bord Streamlit (lit analytics.mart_price_climate dans BigQuery).
+  dashboard:
+    build: ./dashboard
+    image: agri-prix-climat-rdc/dashboard
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /app/gcp/credentials.json
+      GOOGLE_CLOUD_PROJECT: ${GCP_PROJECT_ID}
+      GCP_PROJECT_ID: ${GCP_PROJECT_ID}
+      BQ_DATASET_ANALYTICS: ${BQ_DATASET_ANALYTICS:-analytics}
+    volumes:
+      - ${GCP_CREDENTIALS_FILE}:/app/gcp/credentials.json:ro
+    ports:
+      - "127.0.0.1:8501:8501"
+    restart: unless-stopped
+
 volumes:
   postgres-db:
   airflow-logs:

@@ -1,0 +1,7 @@
+# Tableau de bord Streamlit (versions fixées pour la reproductibilité)
+streamlit==1.68.0
+altair==6.4.0
+pandas==3.1.2
+pyarrow==26.0.1
+google-cloud-bigquery==3.47.1
+db-dtypes==1.9.0

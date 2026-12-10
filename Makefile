@@ -1,6 +1,6 @@
 PYTHON ?= python
 
-.PHONY: install ingest-prices ingest-weather data profile test tf-init tf-plan tf-apply tf-destroy up down logs dbt-build dbt-docs
+.PHONY: install ingest-prices ingest-weather data profile test tf-init tf-plan tf-apply tf-destroy up down logs dbt-build dbt-docs dashboard
 
 install:          ## Installer les dépendances Python
 	$(PYTHON) -m pip install -r requirements.txt
@@ -45,3 +45,6 @@ dbt-build:        ## dbt : modèles et tests (dans le conteneur Airflow)
 
 dbt-docs:         ## dbt : documentation et lignage -> dbt/target/static_index.html
 	docker compose exec airflow-scheduler bash -c 'cd $$DBT_PROJECT_DIR && $$DBT_BIN docs generate --static'
+
+dashboard:        ## Tableau de bord Streamlit (http://localhost:8501)
+	docker compose up -d --build dashboard
