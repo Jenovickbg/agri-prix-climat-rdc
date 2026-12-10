@@ -14,7 +14,7 @@ from airflow.sdk import dag, task
 
 @dag(
     dag_id="preuve_optimisation_bigquery",
-    description="Compare les octets lus avec et sans partitionnement/clustering",
+    description="Compare les octets lus sans optimisation, avec clustering seul, et avec partition + clustering",
     schedule=None,
     start_date=datetime(2026, 1, 1),
     catchup=False,
@@ -34,10 +34,19 @@ def preuve_optimisation_bigquery():
         client = bigquery.Client(project=project)
 
         info = client.get_table(table)
-        results = run_benchmark(client, table, f"{project}.{raw}._bench_weather_sans_optimisation")
-        write_report(results, {"rows": info.num_rows, "bytes": info.num_bytes},
-                     PROJECT_ROOT / "docs" / "optimisation_bigquery.md")
-        return [{k: r[k] for k in ("nom", "sans", "avec", "gain")} for r in results]
+        partitions = len(list(client.list_partitions(table)))
+        results = run_benchmark(
+            client,
+            table,
+            plain_table=f"{project}.{raw}._bench_weather_sans_optimisation",
+            cluster_table=f"{project}.{raw}._bench_weather_cluster_seul",
+        )
+        write_report(
+            results,
+            {"rows": info.num_rows, "bytes": info.num_bytes, "partitions": partitions},
+            PROJECT_ROOT / "docs" / "optimisation_bigquery.md",
+        )
+        return [{k: r[k] for k in ("nom", "sans", "cluster", "avec")} for r in results]
 
     mesurer_et_rediger_rapport()
 
