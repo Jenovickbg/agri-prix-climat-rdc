@@ -163,13 +163,14 @@ sans optimisation.
 - **On garde le partitionnement mensuel** parce qu'il produit le gain mesuré le plus fort sur les requêtes
   les plus fréquentes du projet. Le mois est aussi le grain des prix, donc celui de la jointure prix-météo :
   239 partitions sur 2007-2026, contre plus de 7 000 en partitionnement journalier (limite BigQuery : 10 000).
-- **Pourquoi pas le clustering seul ?** Il est préférable pour les requêtes sur un seul marché, mais moins
-  bon pour les requêtes par période, qui dominent le projet. De plus, BigQuery ne peut estimer le coût d'une
+- **Pourquoi pas le clustering seul ?** Il est préférable pour les requêtes sur un marché sur toute la période,
+  mais il n'aide pas les requêtes par période, qui dominent le projet, ni même celles sur un marché pendant une
+  saison, où la table du projet lit beaucoup moins. De plus, BigQuery ne peut estimer le coût d'une
   requête sur une table seulement clusterisée qu'après son exécution, alors que le partitionnement permet une
   estimation précise avant ([documentation]({CLUSTER_DOC})).
 - **Limite assumée :** la documentation de BigQuery recommande des partitions plus volumineuses que les nôtres
-  ([documentation]({PARTITION_DOC})). À ce volume, le partitionnement par mois reste pourtant le seul découpage
-  qui élimine les données hors période, comme le montre la mesure.
+  ([documentation]({PARTITION_DOC})). À ce volume, le partitionnement par mois élimine pourtant efficacement
+  les données hors période, comme le montre la mesure.
 - **On garde le clustering par `geo_id`**, car il ne coûte rien, sert les filtres et les jointures par marché,
   et deviendra efficace dès que les partitions dépasseront 64 Mo (nouvelles variables, nouveaux marchés, pas
   horaire). Les tables dbt seront conçues avec cette même contrainte de taille en tête.

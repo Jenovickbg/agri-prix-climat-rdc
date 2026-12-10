@@ -2,7 +2,15 @@
 
 Plateforme de données de bout en bout (Capstone Big Data & Data Engineering, FASI, Université Protestante au Congo). Secteur : **agriculture**.
 
-> **État du projet : phase 1 (cadrage et architecture).** La collecte des données est écrite et testée. Les étapes suivantes (Terraform, Airflow, BigQuery, dbt, Streamlit) seront ajoutées au fil du projet.
+> **État du projet : phases 1 à 3 terminées** (cadrage, infrastructure, ingestion et Data Warehouse). À venir : modélisation dbt (phase 4) et tableau de bord Streamlit (phase 5).
+
+| Phase | Livrable | État |
+|---|---|---|
+| 1. Cadrage et architecture | Fiche de cadrage, dépôt structuré | Terminé |
+| 2. Infrastructure et conteneurisation | Terraform (GCS + BigQuery), `docker-compose` avec Airflow | Terminé |
+| 3. Ingestion et Data Lake | DAG Airflow, Parquet dans GCS, tables brutes dans BigQuery | Terminé |
+| 4. Analytics engineering | Projet dbt, schéma en étoile, tests, lignage | À venir |
+| 5. Business intelligence | Dashboard Streamlit | À venir |
 
 ## Problématique
 
@@ -26,46 +34,155 @@ Traitement par lots (batch) sur Google Cloud Platform.
 
 ![Architecture du pipeline](docs/architecture.png)
 
-| Couche | Outil | Rôle |
+| Couche | Outil | Rôle dans le projet |
 |---|---|---|
-| 1. IaC et environnement | Terraform, Docker Compose | Créer GCS et BigQuery ; lancer Airflow et dbt de façon identique sur chaque poste |
-| 2. Ingestion et orchestration | Apache Airflow | DAG idempotent : prix, puis météo des 216 marchés, chargement, dbt |
-| 3. Data Lake (Bronze) | Google Cloud Storage, Parquet | Stockage brut et versionné |
-| 4. Data Warehouse | BigQuery | Tables partitionnées par mois et clusterisées |
-| 5. Analytics Engineering | dbt | Staging puis schéma en étoile, avec tests et lignage |
-| 6. Restitution | Streamlit | Tableau de bord interactif |
+| 1. IaC et environnement | Terraform ; Docker Compose | Terraform crée le bucket GCS, les datasets BigQuery et active les services. Docker Compose lance Airflow 3.3.2 (LocalExecutor) et PostgreSQL |
+| 2. Ingestion et orchestration | Apache Airflow | DAG `pipeline_prix_climat` : prix, météo des 216 marchés, envoi vers GCS, chargement BigQuery, contrôle des volumes |
+| 3. Data Lake (Bronze) | Google Cloud Storage, Parquet | `gs://<projet>-datalake/bronze/...` : un fichier de prix par version, un fichier météo par marché |
+| 4. Data Warehouse | BigQuery | `raw.food_prices` et `raw.weather_daily`, partitionnées par mois et clusterisées par `geo_id` |
+| 5. Analytics engineering | dbt | Staging puis schéma en étoile, tests et lignage (phase 4) |
+| 6. Restitution | Streamlit | Tableau de bord interactif (phase 5) |
 
-## Collecte des données (déjà disponible)
+### Choix technologiques
 
-Python 3.10 ou plus récent.
+- **Batch plutôt que streaming** : les sources sont publiées au mois (prix) et au jour (météo) ; un traitement par lots mensuel suffit.
+- **Airflow** : orchestrateur Python, dans lequel les scripts d'ingestion du projet s'intègrent directement.
+- **Parquet** : format colonnaire, compressé et typé, lu nativement par BigQuery.
+- **Identifiants Google** : ceux de `gcloud auth application-default login`, montés en lecture seule dans les conteneurs. Aucune clé de compte de service n'est créée ni stockée.
 
-```bash
-python -m venv .venv
-# Windows : .venv\Scripts\activate     Linux / macOS : source .venv/bin/activate
-pip install -r requirements.txt
+## Pipeline Airflow
 
-# Placer COD_RTFP_mkt_2007_2026-11-18.csv dans data/landing/, puis :
-python -m orchestration.ingestion.food_prices     # prix -> Parquet
-python -m orchestration.ingestion.nasa_power      # météo des 216 marchés -> Parquet (relançable)
-python -m orchestration.ingestion.profile_data    # rapport docs/qualite_donnees.md
-python -m pytest -q tests                         # tests
+| DAG | Planification | Rôle |
+|---|---|---|
+| `pipeline_prix_climat` | le 1er de chaque mois | Pipeline principal (6 tâches, ci-dessous) |
+| `preuve_optimisation_bigquery` | manuel | Mesure le gain du partitionnement et du clustering, écrit [docs/optimisation_bigquery.md](docs/optimisation_bigquery.md) |
+| `verification_environnement` | manuel | Vérifie le code du projet et l'accès à GCS et BigQuery |
+
+Tâches de `pipeline_prix_climat` :
+
+```
+ingerer_prix -> ingerer_meteo -> envoyer_vers_gcs -> charger_prix_bigquery  --> controler_volumes
+                                                  -> charger_meteo_bigquery -->
 ```
 
-Mode d'emploi détaillé : [docs/collecte_donnees.md](docs/collecte_donnees.md).
+| Tâche | Rôle |
+|---|---|
+| `ingerer_prix` | Télécharge le ZIP des prix, vérifie son empreinte SHA-256, écrit le Parquet Bronze |
+| `ingerer_meteo` | Interroge NASA POWER pour chaque marché (pauses, reprises) ; un marché déjà téléchargé est sauté |
+| `envoyer_vers_gcs` | Envoie les Parquet dans le Data Lake ; un fichier identique (même MD5) n'est pas renvoyé |
+| `charger_prix_bigquery`, `charger_meteo_bigquery` | Chargent les Parquet de GCS dans BigQuery en remplaçant la table (`WRITE_TRUNCATE`) |
+| `controler_volumes` | Vérifie que BigQuery contient exactement les lignes des fichiers Parquet |
 
-Les données ne sont pas versionnées : elles sont téléchargées par le pipeline dans `data/` (exclu de Git). Les variables d'environnement sont décrites dans [`.env.example`](.env.example) ; le vrai fichier `.env` et les clés de compte de service ne sont jamais publiés.
+**Idempotence et reprises.** Relancer le DAG donne le même résultat sans doublon (vérifié sur deux exécutions consécutives). Chaque tâche est retentée deux fois en cas d'échec ; un échec partiel de la météo ne retélécharge que les marchés manquants.
+
+## Optimisation BigQuery
+
+Les tables brutes sont **partitionnées par mois** et **clusterisées par `geo_id`**. Le gain est mesuré sur les données réelles, contre une copie sans optimisation :
+
+| Requête | Octets évités |
+|---|---|
+| Une année, tous les marchés | **95,0 %** (partitionnement) |
+| Un marché, une année | **95,0 %** (partitionnement et clustering) |
+| Un marché, toute la période | 72,7 % avec le clustering seul ; 1,1 % sur la table du projet (partitions trop petites pour le clustering) |
+
+Analyse complète, justification et limites : [docs/optimisation_bigquery.md](docs/optimisation_bigquery.md).
+
+## Reproduire le projet
+
+### Prérequis
+
+- Un projet Google Cloud (l'essai gratuit suffit)
+- [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), [Terraform](https://developer.hashicorp.com/terraform/install) ≥ 1.5, [Docker Desktop](https://www.docker.com/products/docker-desktop/) avec Docker Compose, Git
+- Python ≥ 3.10 (uniquement pour les tests et l'exécution hors Docker)
+
+### 1. Cloner le dépôt et se connecter à Google Cloud
+
+```bash
+git clone https://github.com/Jenovickbg/agri-prix-climat-rdc.git
+cd agri-prix-climat-rdc
+
+gcloud auth login
+gcloud config set project <ID_DU_PROJET>
+gcloud auth application-default login   # cocher l'accès à Google Cloud
+```
+
+### 2. Créer l'infrastructure avec Terraform
+
+```bash
+cd terraform
+cp terraform.tfvars.example terraform.tfvars   # Windows : copy ; renseigner project_id
+terraform init
+terraform plan      # attendu : 5 to add
+terraform apply
+terraform output    # nom du bucket, à reporter dans .env
+cd ..
+```
+
+### 3. Configurer et lancer Airflow
+
+```bash
+cp .env.example .env    # Windows : copy
+# Renseigner dans .env : GCP_PROJECT_ID, GCS_BUCKET, GCP_CREDENTIALS_FILE,
+# et AIRFLOW_JWT_SECRET, généré par :
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+
+docker compose up -d --build
+docker compose ps       # airflow-apiserver : healthy
+```
+
+Interface : http://localhost:8080 (accès local uniquement).
+
+### 4. Exécuter le pipeline
+
+Dans Airflow, activer puis lancer `pipeline_prix_climat`. À la première exécution, la météo des 216 marchés est téléchargée (10 à 20 minutes). Vérification dans BigQuery :
+
+```sql
+SELECT COUNT(*) FROM `<ID_DU_PROJET>.raw.food_prices`;    -- 51 863
+SELECT COUNT(*) FROM `<ID_DU_PROJET>.raw.weather_daily`;  -- 1 571 184
+```
+
+### 5. Arrêter et nettoyer
+
+```bash
+docker compose down              # arrêter Airflow (les données sont conservées)
+terraform -chdir=terraform destroy   # supprimer les ressources Google Cloud
+```
+
+Avec `make` : `make tf-apply`, `make up`, `make down`, `make test`, etc. (voir le [Makefile](Makefile)).
+
+### Tests
+
+```bash
+pip install -r requirements.txt
+python -m pytest -q tests
+```
+
+21 tests : lecture des sources, reprises et idempotence de l'ingestion, contrôle d'empreinte, envoi vers GCS, contrôles BigQuery, mesure d'optimisation. Aucun accès au cloud n'est nécessaire.
+
+## Sécurité
+
+- Aucun secret n'est versionné : `.env`, `terraform.tfvars`, l'état Terraform et les fichiers d'identifiants sont exclus par le [`.gitignore`](.gitignore).
+- [`.env.example`](.env.example) et [`terraform.tfvars.example`](terraform/terraform.tfvars.example) décrivent les variables sans valeur réelle.
+- Le bucket refuse tout accès public (`public_access_prevention = enforced`) ; l'interface Airflow n'écoute que sur `127.0.0.1`.
+- La base PostgreSQL d'Airflow utilise des identifiants locaux par défaut (`airflow`) ; elle n'expose aucun port hors du réseau Docker et ne contient que les métadonnées d'Airflow.
 
 ## Structure du dépôt
 
 ```
-├── config/          # Configuration des sources (version, période, variables)
-├── dbt/             # Projet dbt : models/staging, models/marts, tests
-├── orchestration/   # Scripts d'ingestion, puis DAGs Airflow
-├── terraform/       # Manifests Terraform
-├── dashboard/       # Tableau de bord Streamlit
-├── docs/            # Architecture, dictionnaire des données, qualité
-├── tests/           # Tests pytest
-├── .env.example     # Modèle des variables d'environnement (sans secret)
+├── config/                  # Sources : version, période, variables, lien et empreinte
+├── dbt/                     # Projet dbt : models/staging, models/marts, tests (phase 4)
+├── orchestration/
+│   ├── dags/                # DAGs Airflow
+│   └── ingestion/           # Ingestion, envoi GCS, chargement BigQuery, mesures
+├── terraform/               # main.tf, variables.tf, outputs.tf
+├── dashboard/               # Tableau de bord Streamlit (phase 5)
+├── docs/                    # Architecture, dictionnaire, qualité, optimisation
+├── tests/                   # Tests pytest
+├── docker-compose.yml       # Airflow 3.3.2 + PostgreSQL
+├── Dockerfile               # Image Airflow du projet
+├── requirements.txt         # Dépendances Python (hors Docker)
+├── requirements-airflow.txt # Bibliothèques ajoutées à l'image Airflow
+├── .env.example
 ├── .gitignore
 ├── Makefile
 └── README.md
@@ -77,6 +194,7 @@ Les données ne sont pas versionnées : elles sont téléchargées par le pipeli
 - La moitié des marchés (109 sur 216) sont au Nord-Kivu, au Sud-Kivu et en Ituri.
 - La météo est une moyenne sur environ 55 × 70 km autour de chaque marché, pas une mesure de station.
 - Un lien statistique entre pluie et prix n'est pas une preuve de causalité.
+- L'état Terraform est local au poste qui a lancé `terraform apply`.
 
 ## Outils utilisés
 
