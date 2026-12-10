@@ -179,6 +179,14 @@ def _table_section(m: dict) -> str:
         "sur la table du projet."
     ]
     if partition_bytes < SEUIL_CLUSTERING:
+        if clus["gain_cluster"] < 10 and info["bytes"] >= SEUIL_CLUSTERING:
+            lecture.append(
+                f"- **Clustering** : aucun gain mesurable, ni dans la table du projet ({_pct(clus['gain'])}) ni sur "
+                f"la copie non partitionnée de {_mb(info['bytes'])} ({_pct(clus['gain_cluster'])}), pourtant au-dessus "
+                "du seuil de 64 Mo. BigQuery adapte la taille des blocs à celle de la table : à ce volume, les lignes "
+                "d'une même valeur ne sont pas isolées dans des blocs distincts."
+            )
+            return _section_text(m, rows, lecture, partition_bytes)
         lecture.append(
             f"- **Clustering** : chaque partition pèse environ {_mb(partition_bytes)}, sous le seuil de 64 Mo. "
             f"Sur la table du projet, la requête « {clus['nom']} » "
@@ -192,6 +200,11 @@ def _table_section(m: dict) -> str:
             f"la requête « {clus['nom']} » évite {_pct(clus['gain'])} sur la table du projet."
         )
 
+    return _section_text(m, rows, lecture, partition_bytes)
+
+
+def _section_text(m: dict, rows: str, lecture: list[str], partition_bytes: float) -> str:
+    spec, info = m["spec"], m["info"]
     cluster_cols = ", ".join(f"`{c}`" for c in spec["cluster_by"])
     return f"""### `{m['table_id'].split('.', 1)[1]}`
 
@@ -216,6 +229,41 @@ def write_report(measures: list[dict], path: Path) -> None:
         for m in measures
     )
     sections = "\n".join(_table_section(m) for m in measures)
+
+    def _cluster_query(m):
+        return next(r for r in m["results"] if r["sollicite"] == "clustering")
+
+    def _name(m):
+        return f"`{m['table_id'].split('.', 1)[1]}`"
+
+    def _names(ms):
+        names = [_name(m) for m in ms]
+        return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " et " + names[-1]
+
+    gagne = [m for m in measures if _cluster_query(m)["gain_cluster"] >= 50]
+    nul = [m for m in measures if _cluster_query(m)["gain_cluster"] < 10]
+    if gagne:
+        seul = (
+            "Sur " + _names(gagne) + ", le clustering seul est meilleur pour les requêtes "
+            "portant sur toute la période ("
+            + " ; ".join(_pct(_cluster_query(m)["gain_cluster"]) for m in gagne) + "), "
+        )
+        if nul:
+            seul += ("mais il n'apporte rien sur " + _names(nul) + ". ")
+        seul += "Surtout, il n'aide pas les requêtes par période, qui dominent le projet."
+    else:
+        seul = "Il n'apporte aucun gain mesurable ici et n'aide pas les requêtes par période, qui dominent le projet."
+    efficace = all(_cluster_query(m)["gain"] >= 50 for m in measures)
+    if efficace:
+        garde = ("**Clustering** : il est efficace à l'intérieur des partitions sur toutes les tables, comme le "
+                 "montrent les mesures.")
+    else:
+        garde = ("**Clustering : en place, mais sans effet mesurable à ce volume.** Il est conservé parce qu'il ne "
+                 "coûte rien et suit l'ordre des filtres du tableau de bord et des jointures (marché ; produit, "
+                 "province, marché pour la table métier). Son intérêt dépend de la taille des blocs : il n'est "
+                 "démontré ici que sur les copies non partitionnées de la météo. Si le volume augmente (pas horaire, "
+                 "nouvelles variables, nouveaux pays), son effet devra être mesuré à nouveau avec ce même DAG ; "
+                 "rien ne garantit un gain à l'avance.")
 
     text = f"""# Optimisation BigQuery : partitionnement et clustering
 
@@ -245,9 +293,10 @@ supprimées. Entre parenthèses : octets évités par rapport à la copie sans o
    hausse de prix) et du tableau de bord.
 2. **Le clustering dépend de la taille des blocs.** Selon la documentation de BigQuery, les tables ou
    partitions de plus de 64 Mo ont probablement intérêt à être mises en cluster ; en dessous, l'amélioration est
-   généralement négligeable ([documentation]({CLUSTER_DOC})). La colonne « Clustering seul » mesure son effet
-   sur une copie non partitionnée, plus volumineuse ; la colonne « Table du projet », son effet à l'intérieur
-   des partitions.
+   généralement négligeable ; la même documentation précise que la taille des blocs s'adapte à celle de la
+   table ([documentation]({CLUSTER_DOC})). Le seuil est donc une tendance, pas une garantie. La colonne
+   « Clustering seul » mesure son effet sur une copie non partitionnée, plus volumineuse ; la colonne
+   « Table du projet », son effet à l'intérieur des partitions.
 
 ## Justification des choix
 
@@ -256,13 +305,10 @@ supprimées. Entre parenthèses : octets évités par rapport à la copie sans o
 - **Tables dbt : partition annuelle.** Les requêtes analytiques et le tableau de bord filtrent par années ;
   une partition par an donne 20 partitions, plus grosses et moins nombreuses, ce qui se rapproche des
   recommandations de BigQuery sur la taille des partitions ([documentation]({PARTITION_DOC})).
-- **Pourquoi pas le clustering seul ?** Il est meilleur pour les requêtes portant sur toute la période, mais il
-  n'aide pas les requêtes par période, qui dominent le projet. De plus, BigQuery ne peut estimer le coût d'une
-  requête sur une table seulement clusterisée qu'après son exécution, alors que le partitionnement permet une
-  estimation précise avant ([documentation]({CLUSTER_DOC})).
-- **On garde le clustering** (marché ; produit, province, marché pour la table métier) parce qu'il ne coûte rien,
-  suit l'ordre des filtres du tableau de bord et des jointures, et devient efficace dès que les partitions
-  dépassent 64 Mo (nouvelles années, nouveaux marchés, nouvelles variables).
+- **Pourquoi pas le clustering seul ?** {seul} De plus, BigQuery ne peut estimer le coût d'une requête sur
+  une table seulement clusterisée qu'après son exécution, alors que le partitionnement permet une estimation
+  précise avant ([documentation]({CLUSTER_DOC})).
+- {garde}
 - **Limite assumée :** à ce volume (quelques centaines de Mo), toutes nos partitions restent plus petites que
   ce que recommande BigQuery. Le partitionnement élimine pourtant efficacement les données hors période, comme
   le montrent les mesures.

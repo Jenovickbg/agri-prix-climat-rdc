@@ -1,56 +1,93 @@
 # Optimisation BigQuery : partitionnement et clustering
 
-## Choix retenus
+## Synthèse
 
-| Table | Partitionnement | Clustering |
-|---|---|---|
-| `raw.weather_daily` | par **mois** sur `obs_date` | `geo_id` |
-| `raw.food_prices` | par **mois** sur `price_date` | `geo_id` |
+Octets évités sur chaque table du projet, par rapport à une copie identique sans optimisation
+(mesure du 2026-12-10T01:10:52Z, cache désactivé, octets réellement traités par BigQuery).
 
-## Mesure du gain réel
+| Table | Partitionnement | Clustering | Gain mesuré par requête |
+|---|---|---|---|
+| `raw.weather_daily` | par mois sur `obs_date` | geo_id | Une année, tous les marchés : **95,0 %** ; Un marché, toute la période : **0,8 %** ; Un marché, une année : **95,0 %** |
+| `analytics.fact_weather_daily` | par année sur `obs_date` | geo_id | Une année, tous les marchés : **95,0 %** ; Un marché, toute la période : **4,3 %** ; Un marché, une année : **95,0 %** |
+| `analytics.mart_price_climate` | par année sur `price_month` | product, province, geo_id | Une année, tous les produits : **95,0 %** ; Un produit, toute la période : **0,0 %** ; Un produit, une province, une année : **95,0 %** |
 
-Mesure du 2026-12-10T00:14:57Z sur `raw.weather_daily` : 1 571 184 lignes, 219,25 Mo,
-239 partitions mensuelles (environ 0,92 Mo chacune).
+## Méthode
 
-Les mêmes requêtes sont exécutées, cache désactivé, sur trois versions des mêmes données ; les octets
-sont ceux réellement traités par BigQuery. Entre parenthèses : octets évités par rapport à la version
-sans optimisation.
+Pour chaque table, deux copies temporaires sont créées : l'une **sans** partitionnement ni clustering
+(référence), l'autre avec **le même clustering mais sans partitionnement**. Les mêmes requêtes, représentatives
+des usages du projet, sont exécutées sur ces deux copies et sur la table du projet. Les copies sont ensuite
+supprimées. Entre parenthèses : octets évités par rapport à la copie sans optimisation.
 
-| Requête | Usage | Sans optimisation | Clustering seul (`geo_id`) | Partition mensuelle + clustering (table du projet) |
-|---|---|---|---|---|
-| Une année, tous les marchés | Vue chronologique du dashboard | 62,13 Mo | 62,13 Mo (0,0 %) | 3,12 Mo (**95,0 %**) |
-| Un marché, toute la période | Fiche d'un marché | 74,70 Mo | 20,42 Mo (72,7 %) | 73,91 Mo (**1,1 %**) |
-| Un marché, une année | Analyse climat-prix d'un marché sur une saison | 74,70 Mo | 20,42 Mo (72,7 %) | 3,75 Mo (**95,0 %**) |
+## Mesures par table
 
-## Analyse
+### `raw.weather_daily`
 
-1. **Le partitionnement est très efficace.** Une requête limitée à une année ne lit que les 12 partitions
-   concernées : 95,0 % d'octets évités. C'est le motif principal des requêtes du projet
-   (périodes, saisons, mois précédant une hausse de prix).
+Partitionnement par mois sur `obs_date` ; clustering par `geo_id`.
+1 571 184 lignes, 219,25 Mo, 239 partitions (environ 0,92 Mo chacune).
+
+| Requête | Usage | Optimisation sollicitée | Sans optimisation | Clustering seul | Table du projet |
+|---|---|---|---|---|---|
+| Une année, tous les marchés | Vue chronologique | partitionnement | 62,13 Mo | 62,13 Mo (0,0 %) | 3,12 Mo (**95,0 %**) |
+| Un marché, toute la période | Fiche d'un marché | clustering | 74,70 Mo | 18,02 Mo (75,9 %) | 74,10 Mo (**0,8 %**) |
+| Un marché, une année | Analyse d'une saison | les deux | 74,70 Mo | 18,02 Mo (75,9 %) | 3,75 Mo (**95,0 %**) |
+
+- **Partitionnement** : la requête « Une année, tous les marchés » évite 95,0 % des octets sur la table du projet.
+- **Clustering** : chaque partition pèse environ 0,92 Mo, sous le seuil de 64 Mo. Sur la table du projet, la requête « Un marché, toute la période » n’évite que 0,8 % ; sur la copie non partitionnée (219,25 Mo), le même clustering en évite 75,9 %.
+
+### `analytics.fact_weather_daily`
+
+Partitionnement par année sur `obs_date` ; clustering par `geo_id`.
+1 571 184 lignes, 113,98 Mo, 20 partitions (environ 5,70 Mo chacune).
+
+| Requête | Usage | Optimisation sollicitée | Sans optimisation | Clustering seul | Table du projet |
+|---|---|---|---|---|---|
+| Une année, tous les marchés | Vue chronologique | partitionnement | 62,13 Mo | 62,13 Mo (0,0 %) | 3,12 Mo (**95,0 %**) |
+| Un marché, toute la période | Fiche d'un marché | clustering | 74,70 Mo | 17,34 Mo (76,8 %) | 71,51 Mo (**4,3 %**) |
+| Un marché, une année | Analyse d'une saison | les deux | 74,70 Mo | 17,34 Mo (76,8 %) | 3,75 Mo (**95,0 %**) |
+
+- **Partitionnement** : la requête « Une année, tous les marchés » évite 95,0 % des octets sur la table du projet.
+- **Clustering** : chaque partition pèse environ 5,70 Mo, sous le seuil de 64 Mo. Sur la table du projet, la requête « Un marché, toute la période » n’évite que 4,3 % ; sur la copie non partitionnée (113,98 Mo), le même clustering en évite 76,8 %.
+
+### `analytics.mart_price_climate`
+
+Partitionnement par année sur `price_month` ; clustering par `product`, `province`, `geo_id`.
+774 360 lignes, 169,13 Mo, 20 partitions (environ 8,46 Mo chacune).
+
+| Requête | Usage | Optimisation sollicitée | Sans optimisation | Clustering seul | Table du projet |
+|---|---|---|---|---|---|
+| Une année, tous les produits | Tuile chronologique du dashboard | partitionnement | 19,62 Mo | 19,62 Mo (0,0 %) | 0,98 Mo (**95,0 %**) |
+| Un produit, toute la période | Filtre produit du dashboard | clustering | 27,66 Mo | 27,66 Mo (0,0 %) | 27,66 Mo (**0,0 %**) |
+| Un produit, une province, une année | Analyse climat-prix ciblée | les deux | 33,83 Mo | 33,83 Mo (0,0 %) | 1,70 Mo (**95,0 %**) |
+
+- **Partitionnement** : la requête « Une année, tous les produits » évite 95,0 % des octets sur la table du projet.
+- **Clustering** : aucun gain mesurable, ni dans la table du projet (0,0 %) ni sur la copie non partitionnée de 169,13 Mo (0,0 %), pourtant au-dessus du seuil de 64 Mo. BigQuery adapte la taille des blocs à celle de la table : à ce volume, les lignes d'une même valeur ne sont pas isolées dans des blocs distincts.
+
+## Lecture des résultats
+
+1. **Le partitionnement est l'optimisation décisive** : les requêtes limitées à une période ne lisent que les
+   partitions concernées. C'est le motif principal des requêtes du projet (années, saisons, mois précédant une
+   hausse de prix) et du tableau de bord.
 2. **Le clustering dépend de la taille des blocs.** Selon la documentation de BigQuery, les tables ou
-   partitions de plus de 64 Mo ont probablement intérêt à être mises en cluster ; en dessous,
-   l'amélioration est généralement négligeable ([documentation](https://cloud.google.com/bigquery/docs/clustered-tables)).
-   - Sur une table **non partitionnée** de 219,25 Mo, le clustering par `geo_id` évite 72,7 % des octets pour la requête « un marché, toute la période » : il est donc efficace dès que les blocs de données sont assez gros.
-   - Dans la table du projet, chaque partition mensuelle ne pèse qu'environ 0,92 Mo : elle tient
-     dans un seul bloc, que le clustering ne peut pas découper. D'où le faible gain du clustering à
-     l'intérieur des partitions (1,1 % sur la requête « un marché, toute la période »).
+   partitions de plus de 64 Mo ont probablement intérêt à être mises en cluster ; en dessous, l'amélioration est
+   généralement négligeable ; la même documentation précise que la taille des blocs s'adapte à celle de la
+   table ([documentation](https://cloud.google.com/bigquery/docs/clustered-tables)). Le seuil est donc une tendance, pas une garantie. La colonne
+   « Clustering seul » mesure son effet sur une copie non partitionnée, plus volumineuse ; la colonne
+   « Table du projet », son effet à l'intérieur des partitions.
 
-## Justification du choix final
+## Justification des choix
 
-- **On garde le partitionnement mensuel** parce qu'il produit le gain mesuré le plus fort sur les requêtes
-  les plus fréquentes du projet. Le mois est aussi le grain des prix, donc celui de la jointure prix-météo :
-  239 partitions sur 2007-2026, contre plus de 7 000 en partitionnement journalier (limite BigQuery : 10 000).
-- **Pourquoi pas le clustering seul ?** Il est préférable pour les requêtes sur un marché sur toute la période,
-  mais il n'aide pas les requêtes par période, qui dominent le projet, ni même celles sur un marché pendant une
-  saison, où la table du projet lit beaucoup moins. De plus, BigQuery ne peut estimer le coût d'une
-  requête sur une table seulement clusterisée qu'après son exécution, alors que le partitionnement permet une
-  estimation précise avant ([documentation](https://cloud.google.com/bigquery/docs/clustered-tables)).
-- **Limite assumée :** la documentation de BigQuery recommande des partitions plus volumineuses que les nôtres
-  ([documentation](https://cloud.google.com/bigquery/docs/partitioned-tables)). À ce volume, le partitionnement par mois élimine pourtant efficacement
-  les données hors période, comme le montre la mesure.
-- **On garde le clustering par `geo_id`**, car il ne coûte rien, sert les filtres et les jointures par marché,
-  et deviendra efficace dès que les partitions dépasseront 64 Mo (nouvelles variables, nouveaux marchés, pas
-  horaire). Les tables dbt seront conçues avec cette même contrainte de taille en tête.
+- **Tables brutes : partition mensuelle.** Le mois est le grain des prix et de la jointure prix-météo
+  (239 partitions sur 2007-2026, contre plus de 7 000 en journalier ; limite BigQuery : 10 000).
+- **Tables dbt : partition annuelle.** Les requêtes analytiques et le tableau de bord filtrent par années ;
+  une partition par an donne 20 partitions, plus grosses et moins nombreuses, ce qui se rapproche des
+  recommandations de BigQuery sur la taille des partitions ([documentation](https://cloud.google.com/bigquery/docs/partitioned-tables)).
+- **Pourquoi pas le clustering seul ?** Sur `raw.weather_daily` et `analytics.fact_weather_daily`, le clustering seul est meilleur pour les requêtes portant sur toute la période (75,9 % ; 76,8 %), mais il n'apporte rien sur `analytics.mart_price_climate`. Surtout, il n'aide pas les requêtes par période, qui dominent le projet. De plus, BigQuery ne peut estimer le coût d'une requête sur
+  une table seulement clusterisée qu'après son exécution, alors que le partitionnement permet une estimation
+  précise avant ([documentation](https://cloud.google.com/bigquery/docs/clustered-tables)).
+- **Clustering : en place, mais sans effet mesurable à ce volume.** Il est conservé parce qu'il ne coûte rien et suit l'ordre des filtres du tableau de bord et des jointures (marché ; produit, province, marché pour la table métier). Son intérêt dépend de la taille des blocs : il n'est démontré ici que sur les copies non partitionnées de la météo. Si le volume augmente (pas horaire, nouvelles variables, nouveaux pays), son effet devra être mesuré à nouveau avec ce même DAG ; rien ne garantit un gain à l'avance.
+- **Limite assumée :** à ce volume (quelques centaines de Mo), toutes nos partitions restent plus petites que
+  ce que recommande BigQuery. Le partitionnement élimine pourtant efficacement les données hors période, comme
+  le montrent les mesures.
 - **Coût :** BigQuery facture les octets lus ; chaque octet évité est une économie directe. BigQuery facture
   toutefois au minimum 10 Mo par table interrogée, si bien qu'à ce volume le gain se mesure surtout en
   octets traités.

@@ -97,15 +97,15 @@ Documentation et lignage interactifs : après une exécution du DAG, ouvrir `dbt
 
 ## Optimisation BigQuery
 
-Les tables brutes sont **partitionnées par mois** et **clusterisées par `geo_id`**. Le gain est mesuré sur les données réelles, contre une copie sans optimisation :
+Partitionnement et clustering mesurés sur les données réelles, contre une copie sans optimisation (octets réellement traités) :
 
-| Requête | Octets évités |
-|---|---|
-| Une année, tous les marchés | **95,0 %** (partitionnement) |
-| Un marché, une année | **95,0 %** (partitionnement et clustering) |
-| Un marché, toute la période | 72,7 % avec le clustering seul ; 1,1 % sur la table du projet (partitions trop petites pour le clustering) |
+| Table | Partitionnement | Clustering | Requête par période | Requête sur un marché ou un produit, toute la période |
+|---|---|---|---|---|
+| `raw.weather_daily` | mois | `geo_id` | **95,0 %** | 0,8 % (75,9 % avec le clustering seul) |
+| `analytics.fact_weather_daily` | année | `geo_id` | **95,0 %** | 4,3 % (76,8 % avec le clustering seul) |
+| `analytics.mart_price_climate` | année | `product, province, geo_id` | **95,0 %** | 0,0 % (0,0 % avec le clustering seul) |
 
-Analyse complète, justification et limites : [docs/optimisation_bigquery.md](docs/optimisation_bigquery.md).
+Le partitionnement est l'optimisation décisive pour les requêtes du projet, qui portent surtout sur des périodes. Le clustering est en place mais sans effet mesurable à ce volume : les partitions (moins de 10 Mo) sont trop petites pour être découpées en blocs. Analyse complète, justification et limites : [docs/optimisation_bigquery.md](docs/optimisation_bigquery.md).
 
 ## Reproduire le projet
 

@@ -173,3 +173,24 @@ def test_benchmark_deletes_copies_even_on_error():
         bq_optimisation.run_benchmark(client, "p.raw.weather", "p.raw._plain", "p.raw._cluster",
                                       ["geo_id"], bq_optimisation.TABLE_SPECS[0]["queries"])
     assert client.deleted == ["p.raw._plain", "p.raw._cluster"]
+
+
+def test_report_is_honest_when_clustering_has_no_effect(tmp_path):
+    def measure(spec, gain_cluster, gain_project):
+        res = [{**q, "sans": 1000, "cluster": 1000, "avec": 50, "gain_cluster": 0.0, "gain": 95.0}
+               for q in spec["queries"]]
+        for r in res:
+            if r["sollicite"] == "clustering":
+                r.update(gain_cluster=gain_cluster, gain=gain_project)
+        return {"spec": spec, "table_id": f"p.ds.{spec['table']}",
+                "info": {"rows": 1, "bytes": 169_000_000, "partitions": 20}, "results": res}
+
+    specs = bq_optimisation.TABLE_SPECS
+    measures = [measure(specs[0], 75.9, 0.8), measure(specs[1], 76.8, 4.3), measure(specs[2], 0.0, 0.0)]
+    out = tmp_path / "r.md"
+    bq_optimisation.write_report(measures, out)
+    text = out.read_text(encoding="utf-8")
+    assert "mais il n'apporte rien sur `ds.mart_price_climate`" in text
+    assert "sans effet mesurable à ce volume" in text
+    assert "aucun gain mesurable" in text  # section de la table métier
+    assert "devient efficace dès que" not in text
