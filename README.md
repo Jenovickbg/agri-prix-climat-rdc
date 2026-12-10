@@ -2,14 +2,14 @@
 
 Plateforme de données de bout en bout (Capstone Big Data & Data Engineering, FASI, Université Protestante au Congo). Secteur : **agriculture**.
 
-> **État du projet : phases 1 à 3 terminées** (cadrage, infrastructure, ingestion et Data Warehouse). À venir : modélisation dbt (phase 4) et tableau de bord Streamlit (phase 5).
+> **État du projet : phases 1 à 4 terminées** (cadrage, infrastructure, ingestion, Data Warehouse et modélisation dbt). À venir : tableau de bord Streamlit (phase 5).
 
 | Phase | Livrable | État |
 |---|---|---|
 | 1. Cadrage et architecture | Fiche de cadrage, dépôt structuré | Terminé |
 | 2. Infrastructure et conteneurisation | Terraform (GCS + BigQuery), `docker-compose` avec Airflow | Terminé |
 | 3. Ingestion et Data Lake | DAG Airflow, Parquet dans GCS, tables brutes dans BigQuery | Terminé |
-| 4. Analytics engineering | Projet dbt, schéma en étoile, tests, lignage | À venir |
+| 4. Analytics engineering | Projet dbt, schéma en étoile, tests, lignage | Terminé |
 | 5. Business intelligence | Dashboard Streamlit | À venir |
 
 ## Problématique
@@ -37,10 +37,10 @@ Traitement par lots (batch) sur Google Cloud Platform.
 | Couche | Outil | Rôle dans le projet |
 |---|---|---|
 | 1. IaC et environnement | Terraform ; Docker Compose | Terraform crée le bucket GCS, les datasets BigQuery et active les services. Docker Compose lance Airflow 3.3.2 (LocalExecutor) et PostgreSQL |
-| 2. Ingestion et orchestration | Apache Airflow | DAG `pipeline_prix_climat` : prix, météo des 216 marchés, envoi vers GCS, chargement BigQuery, contrôle des volumes |
+| 2. Ingestion et orchestration | Apache Airflow | DAG `pipeline_prix_climat` : prix, météo des 216 marchés, envoi vers GCS, chargement BigQuery, contrôle des volumes, dbt |
 | 3. Data Lake (Bronze) | Google Cloud Storage, Parquet | `gs://<projet>-datalake/bronze/...` : un fichier de prix par version, un fichier météo par marché |
 | 4. Data Warehouse | BigQuery | `raw.food_prices` et `raw.weather_daily`, partitionnées par mois et clusterisées par `geo_id` |
-| 5. Analytics engineering | dbt | Staging puis schéma en étoile, tests et lignage (phase 4) |
+| 5. Analytics engineering | dbt 1.12 | Staging, intermédiaire, schéma en étoile (faits partitionnés et clusterisés), 50 tests, lignage |
 | 6. Restitution | Streamlit | Tableau de bord interactif (phase 5) |
 
 ### Choix technologiques
@@ -54,14 +54,14 @@ Traitement par lots (batch) sur Google Cloud Platform.
 
 | DAG | Planification | Rôle |
 |---|---|---|
-| `pipeline_prix_climat` | le 1er de chaque mois | Pipeline principal (6 tâches, ci-dessous) |
+| `pipeline_prix_climat` | le 1er de chaque mois | Pipeline principal, des sources au schéma en étoile (8 tâches, ci-dessous) |
 | `preuve_optimisation_bigquery` | manuel | Mesure le gain du partitionnement et du clustering, écrit [docs/optimisation_bigquery.md](docs/optimisation_bigquery.md) |
 | `verification_environnement` | manuel | Vérifie le code du projet et l'accès à GCS et BigQuery |
 
 Tâches de `pipeline_prix_climat` :
 
 ```
-ingerer_prix -> ingerer_meteo -> envoyer_vers_gcs -> charger_prix_bigquery  --> controler_volumes
+ingerer_prix -> ingerer_meteo -> envoyer_vers_gcs -> charger_prix_bigquery  --> controler_volumes -> dbt_build -> dbt_docs
                                                   -> charger_meteo_bigquery -->
 ```
 
@@ -72,8 +72,28 @@ ingerer_prix -> ingerer_meteo -> envoyer_vers_gcs -> charger_prix_bigquery  --> 
 | `envoyer_vers_gcs` | Envoie les Parquet dans le Data Lake ; un fichier identique (même MD5) n'est pas renvoyé |
 | `charger_prix_bigquery`, `charger_meteo_bigquery` | Chargent les Parquet de GCS dans BigQuery en remplaçant la table (`WRITE_TRUNCATE`) |
 | `controler_volumes` | Vérifie que BigQuery contient exactement les lignes des fichiers Parquet |
+| `dbt_build` | Seed, modèles et 50 tests dbt ; un test en échec fait échouer la tâche |
+| `dbt_docs` | Documentation et graphe de lignage (`dbt/target/static_index.html`) |
 
-**Idempotence et reprises.** Relancer le DAG donne le même résultat sans doublon (vérifié sur deux exécutions consécutives). Chaque tâche est retentée deux fois en cas d'échec ; un échec partiel de la météo ne retélécharge que les marchés manquants.
+**Idempotence et reprises.** Relancer le DAG donne le même résultat sans doublon (tables brutes et modèles dbt remplacés) (vérifié sur deux exécutions consécutives). Chaque tâche est retentée deux fois en cas d'échec ; un échec partiel de la météo ne retélécharge que les marchés manquants.
+
+## Modélisation dbt
+
+![Graphe de lignage dbt](docs/lineage_dbt.png)
+
+| Couche | Modèles | Rôle |
+|---|---|---|
+| Staging (vues) | `stg_food_prices`, `stg_markets`, `stg_weather_daily` | Format long (marché × mois × produit), retrait des lignes « Market Average », renommage, pluies extrêmes signalées |
+| Intermédiaire (vue) | `int_weather_monthly` | Météo mensuelle, normale du mois calendaire 2007-2026, anomalies de pluie et de température |
+| Dimensions | `dim_market` (216), `dim_product` (15, seed), `dim_date` (239 mois) | Axes d'analyse ; nombre de marchés par province |
+| Faits | `fact_food_price` (774 360 lignes), `fact_weather_daily` (1 571 184 lignes) | Partitionnés par année, clusterisés (produit puis marché ; marché) |
+| Table métier | `mart_price_climate` (774 360 lignes) | Source du dashboard : prix, météo du mois et des 1 à 3 mois précédents, volatilité sur 12 mois |
+
+**Qualité des données : 50 tests**, tous réussis (`PASS=61 WARN=0 ERROR=0` en comptant le seed et les modèles) : `unique`, `not_null`, `relationships` (chaque fait vers ses dimensions), `accepted_values`, et 6 tests sur mesure (un seul prix par marché, produit et mois ; complétude 216 × 15 × 239 ; prix positifs ; météo plausible ; une mesure par marché et par jour ; aucune ligne perdue par les jointures du mart).
+
+La classification des produits en `local`, `mixte` ou `souvent_importe` ([dbt/seeds/products.csv](dbt/seeds/products.csv)) est indicative ; elle sert à comparer le lien climat-prix entre produits locaux et produits souvent importés.
+
+Documentation et lignage interactifs : après une exécution du DAG, ouvrir `dbt/target/static_index.html` dans un navigateur.
 
 ## Optimisation BigQuery
 
@@ -170,15 +190,15 @@ python -m pytest -q tests
 
 ```
 ├── config/                  # Sources : version, période, variables, lien et empreinte
-├── dbt/                     # Projet dbt : models/staging, models/marts, tests (phase 4)
+├── dbt/                     # Projet dbt : seeds, models (staging, intermediate, marts), tests
 ├── orchestration/
 │   ├── dags/                # DAGs Airflow
 │   └── ingestion/           # Ingestion, envoi GCS, chargement BigQuery, mesures
 ├── terraform/               # main.tf, variables.tf, outputs.tf
 ├── dashboard/               # Tableau de bord Streamlit (phase 5)
-├── docs/                    # Architecture, dictionnaire, qualité, optimisation
+├── docs/                    # Architecture, lignage dbt, dictionnaire, qualité, optimisation
 ├── tests/                   # Tests pytest
-├── docker-compose.yml       # Airflow 3.3.2 + PostgreSQL
+├── docker-compose.yml       # Airflow 3.3.2 (avec dbt) + PostgreSQL
 ├── Dockerfile               # Image Airflow du projet
 ├── requirements.txt         # Dépendances Python (hors Docker)
 ├── requirements-airflow.txt # Bibliothèques ajoutées à l'image Airflow
