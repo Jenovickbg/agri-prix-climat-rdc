@@ -124,29 +124,41 @@ class FakeBenchClient:
         self.deleted.append(table)
 
 
-def test_benchmark_compares_and_cleans_up(tmp_path):
+def test_benchmark_compares_and_cleans_up():
     client = FakeBenchClient()
-    results = bq_optimisation.run_benchmark(client, "p.raw.weather", "p.raw._plain", "p.raw._cluster")
-    assert client.sql[0].startswith("CREATE OR REPLACE TABLE `p.raw._plain` AS")
-    assert "CLUSTER BY geo_id" in client.sql[1] and "PARTITION" not in client.sql[1]
+    q = bq_optimisation.MART_QUERIES
+    results = bq_optimisation.run_benchmark(
+        client, "p.a.mart", "p.a._plain", "p.a._cluster", ["product", "province", "geo_id"], q)
+    assert client.sql[0].startswith("CREATE OR REPLACE TABLE `p.a._plain` AS")
+    assert "CLUSTER BY product, province, geo_id" in client.sql[1] and "PARTITION" not in client.sql[1]
     assert [round(r["gain_cluster"]) for r in results] == [70, 70, 70]
     assert [r["gain"] for r in results] == [90.0, 90.0, 90.0]
-    assert client.deleted == ["p.raw._plain", "p.raw._cluster"]  # copies toujours supprimées
+    assert client.deleted == ["p.a._plain", "p.a._cluster"]  # copies toujours supprimées
 
+
+def _measure(spec, part_bytes_total, partitions):
+    results = [{**q, "sans": 1000, "cluster": 300, "avec": 100, "gain_cluster": 70.0, "gain": 90.0}
+               for q in spec["queries"]]
+    return {"spec": spec, "table_id": f"p.ds.{spec['table']}",
+            "info": {"rows": 1571184, "bytes": part_bytes_total, "partitions": partitions},
+            "results": results}
+
+
+def test_report_covers_every_table(tmp_path):
+    measures = [_measure(s, 219_250_000, 20) for s in bq_optimisation.TABLE_SPECS]
     out = tmp_path / "rapport.md"
-    bq_optimisation.write_report(results, {"rows": 1571184, "bytes": 219_250_000, "partitions": 239}, out)
+    bq_optimisation.write_report(measures, out)
     text = out.read_text(encoding="utf-8")
-    assert "1 571 184 lignes" in text and "239 partitions" in text
-    assert "**90,0 %**" in text and "(70,0 %)" in text
-    assert "il est donc efficace" in text  # conclusion adaptée au gain mesuré
+    for spec in bq_optimisation.TABLE_SPECS:
+        assert f"### `ds.{spec['table']}`" in text
+    assert "1 571 184 lignes" in text and "**90,0 %**" in text and "(70,0 %)" in text
+    assert "sous le seuil de 64 Mo" in text  # 219 Mo / 20 partitions = environ 11 Mo
 
 
-def test_report_states_limited_clustering_honestly(tmp_path):
-    r = [{**q, "sans": 100, "cluster": 99, "avec": 5, "gain_cluster": 1.0, "gain": 95.0}
-         for q in bq_optimisation.BENCHMARK_QUERIES]
+def test_report_detects_large_partitions(tmp_path):
     out = tmp_path / "r.md"
-    bq_optimisation.write_report(r, {"rows": 1, "bytes": 219_250_000, "partitions": 239}, out)
-    assert "son effet reste limité" in out.read_text(encoding="utf-8")
+    bq_optimisation.write_report([_measure(bq_optimisation.TABLE_SPECS[0], 2_000_000_000, 10)], out)
+    assert "au-dessus du seuil de 64 Mo" in out.read_text(encoding="utf-8")
 
 
 def test_benchmark_deletes_copies_even_on_error():
@@ -158,5 +170,6 @@ def test_benchmark_deletes_copies_even_on_error():
 
     client = Failing()
     with pytest.raises(RuntimeError):
-        bq_optimisation.run_benchmark(client, "p.raw.weather", "p.raw._plain", "p.raw._cluster")
+        bq_optimisation.run_benchmark(client, "p.raw.weather", "p.raw._plain", "p.raw._cluster",
+                                      ["geo_id"], bq_optimisation.TABLE_SPECS[0]["queries"])
     assert client.deleted == ["p.raw._plain", "p.raw._cluster"]
