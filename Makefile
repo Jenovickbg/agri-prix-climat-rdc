@@ -1,6 +1,9 @@
 PYTHON ?= python
+DAG ?= pipeline_prix_climat
 
-.PHONY: install ingest-prices ingest-weather data profile test tf-init tf-plan tf-apply tf-destroy up down logs dbt-build dbt-docs dashboard
+.DEFAULT_GOAL := help
+
+.PHONY: install ingest-prices ingest-weather data profile test tf-init tf-plan tf-apply tf-destroy up down logs run status dbt-build dbt-docs dashboard help
 
 install:          ## Installer les dépendances Python
 	$(PYTHON) -m pip install -r requirements.txt
@@ -37,6 +40,14 @@ up:               ## Docker : construire l'image et lancer Airflow (http://local
 down:             ## Docker : arrêter Airflow
 	docker compose down
 
+run:              ## Airflow : activer et lancer le pipeline complet (DAG=... pour un autre DAG)
+	docker compose exec airflow-scheduler airflow dags unpause $(DAG)
+	docker compose exec airflow-scheduler airflow dags trigger $(DAG)
+	@echo "Exécution lancée : suivre sur http://localhost:8080 ou avec « make status »"
+
+status:           ## Airflow : état des dernières exécutions du DAG
+	docker compose exec airflow-scheduler airflow dags list-runs $(DAG)
+
 logs:             ## Docker : suivre les journaux d'Airflow
 	docker compose logs -f airflow-apiserver airflow-scheduler airflow-dag-processor
 
@@ -48,3 +59,6 @@ dbt-docs:         ## dbt : documentation et lignage -> dbt/target/static_index.h
 
 dashboard:        ## Tableau de bord Streamlit (http://localhost:8501)
 	docker compose up -d --build dashboard
+
+help:             ## Lister les commandes disponibles
+	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/:.*## /\t/' | expand -t 18

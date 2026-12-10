@@ -195,7 +195,15 @@ Interface : http://localhost:8080 (accès local uniquement, sans écran de conne
 
 ### 4. Exécuter le pipeline
 
-Dans Airflow, activer puis lancer `pipeline_prix_climat`. À la première exécution, la météo des 216 marchés est téléchargée (10 à 20 minutes). Vérification dans BigQuery :
+Dans Airflow, activer puis lancer `pipeline_prix_climat`, ou depuis le terminal :
+
+```bash
+make run      # ou, sans make : docker compose exec airflow-scheduler airflow dags unpause pipeline_prix_climat
+              #                 docker compose exec airflow-scheduler airflow dags trigger pipeline_prix_climat
+make status   # état des dernières exécutions
+```
+
+À la première exécution, la météo des 216 marchés est téléchargée (10 à 20 minutes). Vérification dans BigQuery :
 
 ```sql
 SELECT COUNT(*) FROM `<ID_DU_PROJET>.raw.food_prices`;    -- 51 863
@@ -215,7 +223,7 @@ docker compose down              # arrêter Airflow (les données sont conservé
 terraform -chdir=terraform destroy   # supprimer les ressources Google Cloud
 ```
 
-Avec `make` : `make tf-apply`, `make up`, `make down`, `make test`, etc. (voir le [Makefile](Makefile)).
+Avec `make`, le cycle de vie complet tient en quelques commandes : `make tf-apply`, `make up`, `make run`, `make status`, `make dashboard`, `make down`, `make tf-destroy` ; `make` seul liste toutes les commandes (voir le [Makefile](Makefile)). Sous Windows, `make` n'est pas installé par défaut : chaque commande du Makefile peut aussi être lancée directement.
 
 ### Tests
 
