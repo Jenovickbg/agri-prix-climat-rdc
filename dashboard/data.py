@@ -196,6 +196,18 @@ def _fr(x: float, fmt: str) -> str:
     return format(x, fmt).replace(",", " ").replace(".", ",")
 
 
+def strength_label(r: float) -> str:
+    """Qualification usuelle de l'intensité d'une corrélation."""
+    a = abs(r)
+    if a < 0.1:
+        return "quasi nul"
+    if a < 0.3:
+        return "faible"
+    if a < 0.5:
+        return "modéré"
+    return "fort"
+
+
 def insights(selection: pd.DataFrame, climate: pd.DataFrame, min_n: int = 200) -> list[str]:
     """Constats calculés à partir des données affichées (aucun texte saisi à la main)."""
     out = []
@@ -217,9 +229,16 @@ def insights(selection: pd.DataFrame, climate: pd.DataFrame, min_n: int = 200) -
     if not long.empty:
         best = long.loc[long["corr"].abs().idxmax()]
         lag = "le même mois" if best["lag"] == 0 else f"{best['lag']} mois avant"
+        strength = strength_label(best["corr"])
+        conclusion = (
+            " À l'échelle mensuelle, les anomalies de pluie n'expliquent donc pas les variations de prix "
+            "observées sur les marchés."
+            if abs(best["corr"]) < 0.1 else ""
+        )
         out.append(
-            f"Sur les prix observés, le lien le plus marqué entre pluie et prix concerne **{best['product_name_fr']}** "
-            f"({best['origin_type'].replace('_', ' ')}) : corrélation de **{_fr(best['corr'], '+.2f')}** avec l'anomalie de pluie "
-            f"{lag} ({best['n']} variations mensuelles). Une corrélation n'est pas une causalité."
+            f"Sur les prix observés, le lien entre l'anomalie de pluie et la variation mensuelle des prix est "
+            f"**{strength}** pour tous les produits : la corrélation la plus forte, **{_fr(best['corr'], '+.2f')}**, "
+            f"concerne **{best['product_name_fr']}** ({best['origin_type'].replace('_', ' ')}) avec la pluie {lag} "
+            f"({best['n']} variations mensuelles).{conclusion} Une corrélation n'est pas une causalité."
         )
     return out

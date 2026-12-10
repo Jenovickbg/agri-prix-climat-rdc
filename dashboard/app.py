@@ -61,9 +61,12 @@ if selection.empty:
 k = data.kpis(selection)
 c1, c2, c3, c4, c5 = st.columns(5)
 c1.metric(f"Prix de {name.lower()} ({k['last_month']:%m/%Y})", fr(k["price_close"], ",.0f") + " CDF",
-          None if pd.isna(k["change_12m_pct"]) else fr(k["change_12m_pct"], "+.1f") + " % sur 12 mois",
+          None if pd.isna(k["change_12m_pct"]) else "prix moyen : " + fr(k["change_12m_pct"], "+.1f") + " % sur 12 mois",
           delta_color="inverse")
-c2.metric("Inflation annuelle", "n.d." if pd.isna(k["inflation_yoy"]) else fr(k["inflation_yoy"], "+.1f") + " %")
+c2.metric(f"Inflation annuelle ({k['last_month']:%m/%Y})",
+          "n.d." if pd.isna(k["inflation_yoy"]) else fr(k["inflation_yoy"], "+.1f") + " %",
+          help="Moyenne des inflations sur un an calculées par la Banque mondiale pour chaque marché. "
+               "Elle peut différer de l'évolution du prix moyen, qui dépend aussi du poids de chaque province.")
 c3.metric("Volatilité sur 12 mois",
           "n.d." if pd.isna(k["volatility_12m_cv"]) else fr(100 * k["volatility_12m_cv"], ".1f") + " %",
           help="Coefficient de variation du prix (écart type / moyenne) sur 12 mois glissants.")
@@ -125,7 +128,8 @@ with right:
     long["libellé"] = long["corr"].map(lambda c: "n.d." if pd.isna(c) else fr(c, "+.2f"))
     x = alt.X("décalage:N", sort=["même mois", "1 mois avant", "2 mois avant", "3 mois avant"],
               title="Anomalie de pluie")
-    y = alt.Y("product_name_fr:N", title=None, sort=alt.EncodingSortField("origin_type"))
+    y = alt.Y("product_name_fr:N", title=None, sort=alt.EncodingSortField("origin_type"),
+              axis=alt.Axis(labelOverlap=False, labelLimit=200))
     grid = alt.Chart(long).encode(x=x, y=y)
     # Fond gris pour toutes les cases ; les corrélations disponibles sont colorées par-dessus.
     background = grid.mark_rect(color="#DDDDDD", stroke="white")
@@ -139,7 +143,8 @@ with right:
                  alt.Tooltip("n:Q", title="Variations mensuelles")],
     )
     labels = grid.mark_text(fontSize=11).encode(text="libellé:N", color=alt.value("black"))
-    st.altair_chart((background + heat + labels).properties(height=420), width="stretch")
+    height = 30 * long["product"].nunique()
+    st.altair_chart((background + heat + labels).properties(height=height), width="stretch")
     st.caption("Corrélation entre la variation mensuelle du prix et l'anomalie de pluie, tous marchés confondus. "
                + ("Prix observés seulement." if observed_only else "Prix estimés (clôture).")
                + f" Case grise : moins de {MIN_N} variations mensuelles, échantillon trop petit."

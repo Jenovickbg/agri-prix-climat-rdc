@@ -79,7 +79,18 @@ def test_insights_ignore_small_samples():
     text = " ".join(lines)
     assert "Tshuapa" in text and "Nord-Kivu" in text
     assert "Maïs" in text and "-0,21" in text  # le riz (50 variations) est écarté
-    assert "Riz" not in text
+    assert "**faible**" in text and "Riz" not in text
+
+
+def test_insight_says_when_link_is_negligible():
+    climate = fake_climate()
+    climate.loc[0, ["obs_lag0", "obs_lag1", "obs_lag2", "obs_lag3"]] = [0.01, 0.05, -0.03, 0.0]
+    text = " ".join(data.insights(data.select(fake_prices(), "maize", None, (2023, 2025)), climate))
+    assert "**quasi nul**" in text and "n'expliquent donc pas" in text
+
+
+def test_strength_label():
+    assert [data.strength_label(r) for r in (0.05, -0.2, 0.4, -0.7)] == ["quasi nul", "faible", "modéré", "fort"]
 
 
 def test_climate_long_shape():
