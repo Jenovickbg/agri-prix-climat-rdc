@@ -1,5 +1,7 @@
 # Prix alimentaires et climat en RDC
 
+[![CI](https://github.com/Jenovickbg/agri-prix-climat-rdc/actions/workflows/ci.yml/badge.svg)](https://github.com/Jenovickbg/agri-prix-climat-rdc/actions/workflows/ci.yml)
+
 Plateforme de données de bout en bout (Capstone Big Data & Data Engineering, FASI, Université Protestante au Congo). Secteur : **agriculture**.
 
 > **État du projet : phases 1 à 5 terminées** (cadrage, infrastructure, ingestion, Data Warehouse, modélisation dbt et tableau de bord). À venir : industrialisation et soumission (test sur clone vierge, vidéo).
@@ -143,7 +145,7 @@ Le partitionnement est l'optimisation décisive pour les requêtes du projet, qu
 | 5. dbt et qualité | [Modélisation dbt](#modélisation-dbt) : schéma en étoile, 50 tests, lignage |
 | 6. Dashboard | [Tableau de bord](#tableau-de-bord) et [constats](docs/insights.md) |
 | 7. Reproductibilité | [Reproduire le projet](#reproduire-le-projet), [Sécurité](#sécurité) |
-| Bonus | 36 tests pytest, [Makefile](Makefile) |
+| Bonus | CI GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)), 36 tests pytest, [Makefile](Makefile) |
 
 ## Reproduire le projet
 
@@ -224,6 +226,18 @@ python -m pytest -q tests
 
 36 tests, sans aucun accès au cloud : lecture des sources, reprises et idempotence de l'ingestion, contrôle d'empreinte, envoi vers GCS, contrôles BigQuery, mesure d'optimisation, calculs et rendu complet du tableau de bord sur des données factices, hygiène de sécurité. Sans `dashboard/requirements.txt`, le test de rendu du tableau de bord est ignoré.
 
+### Intégration continue
+
+À chaque `git push`, [GitHub Actions](.github/workflows/ci.yml) vérifie sans aucun accès à Google Cloud :
+
+| Job | Vérification |
+|---|---|
+| Tests pytest | Les 36 tests |
+| Chargement des DAGs Airflow | Les 3 DAGs se chargent sans erreur avec Airflow 3.3.2 |
+| Validation du projet dbt | `dbt parse` et `dbt ls` : 10 modèles, 1 seed, 50 tests |
+| Validation Terraform | `terraform fmt -check`, `init`, `validate` |
+| Configuration Docker Compose | `docker compose config` avec les variables de `.env.example` |
+
 ## Sécurité
 
 - Aucun secret n'est versionné : `.env`, `terraform.tfvars`, l'état Terraform et les fichiers d'identifiants sont exclus par le [`.gitignore`](.gitignore).
@@ -250,6 +264,7 @@ python -m pytest -q tests
 ├── Dockerfile               # Image Airflow du projet
 ├── requirements.txt         # Dépendances Python des scripts et des tests (hors Docker)
 ├── requirements-airflow.txt # Bibliothèques ajoutées à l'image Airflow
+├── .github/workflows/ci.yml # Intégration continue
 ├── .env.example
 ├── .gitignore
 ├── Makefile
